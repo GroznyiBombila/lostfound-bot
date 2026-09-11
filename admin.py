@@ -36,3 +36,30 @@ class AdminSt(StatesGroup): #группа состояний админа
 
 # Ключ хранит ID чата и заявки, значение — ID сообщений её карточки.
 _cards: dict[tuple[int, int], list[int]] = {} #сообщения открытой карточки
+
+# Префиксы кнопок описывают действие и отделяют его числовые параметры.
+class AdminCB:
+    """кнопки без параметров: готовые строки"""
+    BACK = "a:back"
+    PANEL_NEW = "a:panel_new"
+    USER_MENU = "a:umenu"
+    LIST = "a:list"
+    LIST_NEW = "a:list_new"
+    BANNER = "a:banner"
+    BANNER_SHOW = "a:banner_show"
+    BANNER_DEL = "a:banner_del"
+    BANNER_OFF = "a:banner_off"
+
+    # кнопки с параметрами: префиксы
+    OPEN = "m:open:"
+    PUBLISH = "m:pub:"
+    REJECT = "m:rej:"
+    REJECT_NOW = "m:rejnow:"
+    EDIT = "m:edit:"
+    DELETE_PHOTO = "m:delph:"
+    CANCEL = "m:back:"
+
+# После префикса разбираем ID из callback_data по двоеточиям.
+def _params(cb: CallbackQuery, prefix: str) -> list[int]:
+    """"m:delph:7:15" с префиксом "m:delph:" → [7, 15]"""
+    return [int(x) for x in cb.data.removeprefix(prefix).split(":")]
