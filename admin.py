@@ -63,3 +63,28 @@ class AdminCB:
 def _params(cb: CallbackQuery, prefix: str) -> list[int]:
     """"m:delph:7:15" с префиксом "m:delph:" → [7, 15]"""
     return [int(x) for x in cb.data.removeprefix(prefix).split(":")]
+
+async def _delete(bot: Bot, chat_id: int, ids: list[int]) -> None:
+    """Удаляет несколько сообщений"""
+    if not ids:
+        return
+    try:
+        # Сначала пробуем удалить все сообщения одним запросом Telegram.
+        await bot.delete_messages(chat_id, ids)
+    except Exception:
+        # Если групповое удаление не прошло, удаляем сообщения по одному.
+        for mid in ids:
+            try:
+                await bot.delete_message(chat_id, mid)
+            except Exception:
+                pass
+
+
+async def _edit(cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
+    """Меняет текст и кнопки сообщений"""
+    try:
+        await cb.message.edit_text(text, reply_markup=kb)
+    except TelegramBadRequest as e:
+        # Ответ «не изменилось» допустим, остальные ошибки передаём дальше.
+        if "not modified" not in str(e):
+            raise #если другая ошибка - пробрасываем дальше
