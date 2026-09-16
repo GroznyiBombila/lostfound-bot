@@ -88,3 +88,69 @@ async def _edit(cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
         # Ответ «не изменилось» допустим, остальные ошибки передаём дальше.
         if "not modified" not in str(e):
             raise #если другая ошибка - пробрасываем дальше
+            
+#Карточка модерации
+def card_kb(sub: dict, photos: list[dict]) -> InlineKeyboardMarkup: #кнопки карточки заявки
+    sid = sub["id"]
+    # Действия модератора доступны только у заявок в очереди.
+    if sub["status"] != "pending":
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            btn("📥 К заявкам", AdminCB.LIST_NEW)
+        ]])
+    rows = [
+        [btn("✅ Опубликовать", f"{AdminCB.PUBLISH}{sid}"),
+         btn("❌ Отклонить", f"{AdminCB.REJECT}{sid}")],
+        [btn("✏️ Изменить текст", f"{AdminCB.EDIT}{sid}")],
+    ]
+    del_btns = [btn(f"🗑 Фото {i}", f"{AdminCB.DELETE_PHOTO}{sid}:{p['id']}")
+                for i, p in enumerate(photos, 1)]
+    rows += [del_btns[i:i + 5] for i in range(0, len(del_btns), 5)]
+    rows.append([btn("📥 К заявкам", AdminCB.LIST_NEW)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def card_info(sub: dict, photos: list[dict]) -> str: #текст информации о заявке
+    author = ui.author_ref(sub["user_id"], sub["username"], sub["full_name"])
+    lines = [
+        f"От: {author} (id <code>{sub['user_id']}</code>)",
+        f"Подпись в посте: {'🕶 анонимно' if sub['anonymous'] else '👤 с ником'}",
+        f"Фото: {len(photos)}",
+        f"Создана: {sub['created_at'][:16]}",
+        f"Статус: {ui.STATUS_TITLE.get(sub['status'], sub['status'])}",
+    ]
+    # У опубликованной заявки показываем ссылку на пост.
+    if sub["status"] == "published" and sub["channel_msg_id"]:
+        link = ui.post_link(sub["channel_msg_id"])
+        lines.append(f'Пост: <a href="{link}">открыть</a>')
+    if sub["status"] == "rejected" and sub["reject_reason"]:
+        lines.append(f"Причина: {html.escape(sub['reject_reason'])}")
+    return "\n".join(lines)
+
+
+async def send_card(bot: Bot, chat_id: int, sub_id: int, title: str = "Заявка") -> None: #отправляет карточку заявки админу
+    await _delete(bot, chat_id, _cards.pop((chat_id, sub_id), []))
+    sub = await db.get_submission(sub_id)
+    if sub is None:
+        await bot.send_message(chat_id, f"Заявка #{sub_id} не найдена.",
+                               reply_markup=ui.kb_menu())
+        return
+    photos = await db.get_photos(sub_id)
+    kind = ui.KINDS[sub["kind"]]
+    ids = []
+    head = await bot.send_message(
+        chat_id, f"{kind['emoji']} <b>{title} #{sub_id}</b> · {kind['title']}\n"
+                 "Предпросмотр публикации 👇", reply_markup=ui.kb_menu())
+    ids.append(head.message_id)
+    try:
+        # Предпросмотр использует тот же способ отправки, что и публикация.
+        ids += [m.message_id for m in await ui.send_post(bot, chat_id, sub, photos)]
+    except Exception as e:
+        log.warning("предпросмотр #%s не отправился: %s", sub_id, str(e)[:150])
+        m = await bot.send_message(chat_id, "⚠️ Не удалось показать предпросмотр.")
+        ids.append(m.message_id)
+    ctrl = await bot.send_message(chat_id, card_info(sub, photos),
+                                  reply_markup=card_kb(sub, photos),
+                                  disable_web_page_preview=True)
+    ids.append(ctrl.message_id)
+    # Запоминаем новые сообщения, чтобы удалить старую карточку при обновлении.
+    _cards[(chat_id, sub_id)] = ids
