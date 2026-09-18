@@ -154,3 +154,33 @@ async def send_card(bot: Bot, chat_id: int, sub_id: int, title: str = "Заяв�
     ids.append(ctrl.message_id)
     # Запоминаем новые сообщения, чтобы удалить старую карточку при обновлении.
     _cards[(chat_id, sub_id)] = ids
+    
+async def notify_new(bot: Bot, sub_id: int) -> None:
+    """Новая заявка — карточка каждому админу, кто писал боту."""
+    # Отправляем настроенным модераторам карточку новой заявки.
+    for admin_id in config.ADMIN_IDS:
+        try:
+            await send_card(bot, admin_id, sub_id, title="Новая заявка")
+        except Exception as e:
+            log.info("админ %s не уведомлён о #%s: %s", admin_id, sub_id, str(e)[:100])
+
+
+# Уведомление автору отправляется в личный чат после решения.
+async def _notify_author(bot: Bot, sub: dict, text: str) -> None:
+    """отправляет сообщение автору заявки"""
+    try:
+        await bot.send_message(sub["user_id"], text, reply_markup=ui.kb_menu(),
+                               disable_web_page_preview=True)
+    except Exception as e:
+        log.info("автор #%s не уведомлён: %s", sub["id"], str(e)[:100])
+
+
+async def _pending_or_alert(cb: CallbackQuery, sub_id: int) -> dict | None:
+    """проверяет, что заявка ещё ждёт модерации"""
+    sub = await db.get_submission(sub_id)
+    # Проверяем статус повторно, потому что другой модератор мог уже обработать заявку.
+    if sub is None or sub["status"] != "pending":
+        await cb.answer("Заявка уже обработана.", show_alert=True)
+        await send_card(cb.bot, cb.from_user.id, sub_id)
+        return None
+    return sub
