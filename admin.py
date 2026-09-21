@@ -184,3 +184,67 @@ async def _pending_or_alert(cb: CallbackQuery, sub_id: int) -> dict | None:
         await send_card(cb.bot, cb.from_user.id, sub_id)
         return None
     return sub
+
+#панель и список
+async def pending_list() -> tuple[str, InlineKeyboardMarkup]:
+    """cтроит список заявок: текст и кнопки"""
+    # Из очереди собираем список кнопок с типом и коротким текстом заявки.
+    subs = await db.list_pending()
+    if not subs:
+        text = "📥 <b>Заявки</b>\n\nНа модерации пусто 🎉"
+    else:
+        text = f"📥 <b>Заявки на модерации: {len(subs)}</b>\n\nВыберите заявку:"
+    rows = []
+    for s in subs:
+        preview = s["text"].replace("\n", " ")
+        preview = preview[:28] + "…" if len(preview) > 28 else preview
+        photo = f" · 📷{s['n_photos']}" if s["n_photos"] else ""
+        rows.append([btn(f"#{s['id']} {ui.KINDS[s['kind']]['emoji']} {preview}{photo}",
+                         f"{AdminCB.OPEN}{s['id']}")])
+    rows.append([btn("⬅️ Назад", AdminCB.BACK)])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == AdminCB.BACK)
+async def on_back(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    await _edit(cb, *await ui.admin_panel())
+
+
+@router.callback_query(F.data == AdminCB.PANEL_NEW)
+async def on_panel_new(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    await ui.send_admin_panel(cb.bot, cb.from_user.id)
+
+
+@router.callback_query(F.data == AdminCB.USER_MENU)
+async def on_user_menu(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    await ui.send_user_menu(cb.bot, cb.from_user.id, is_admin=True)
+
+
+@router.callback_query(F.data == AdminCB.LIST)
+async def on_list(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _edit(cb, *await pending_list())
+
+
+# Открываем список новым сообщением и сохраняем открытую карточку.
+@router.callback_query(F.data == AdminCB.LIST_NEW)
+async def on_list_new(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    text, kb = await pending_list()
+    await cb.message.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith(AdminCB.OPEN))
+async def on_open(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    (sub_id,) = _params(cb, AdminCB.OPEN)
+    await send_card(cb.bot, cb.from_user.id, sub_id)
+    
