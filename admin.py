@@ -248,3 +248,34 @@ async def on_open(cb: CallbackQuery, state: FSMContext) -> None:
     (sub_id,) = _params(cb, AdminCB.OPEN)
     await send_card(cb.bot, cb.from_user.id, sub_id)
     
+#модерация
+@router.callback_query(F.data.startswith(AdminCB.PUBLISH))
+async def on_publish(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    (sub_id,) = _params(cb, AdminCB.PUBLISH)
+    # Захватываем заявку изменением статуса, чтобы избежать повторной публикации.
+    if not await db.claim_for_publish(sub_id):
+        await cb.answer("Заявка уже обработана.", show_alert=True)
+        await send_card(cb.bot, cb.from_user.id, sub_id)
+        return
+    sub = await db.get_submission(sub_id)
+    photos = await db.get_photos(sub_id)
+    try:
+        sent = await ui.send_post(cb.bot, config.CHANNEL_ID, sub, photos)
+    except Exception as e:
+        # При ошибке отправки возвращаем заявку в очередь.
+        await db.unclaim(sub_id)
+        log.warning("публикация #%s не удалась: %s", sub_id, e)
+        await cb.answer("Не удалось опубликовать: бот должен быть админом канала "
+                        f"с правом публикации.\n\n{str(e)[:120]}", show_alert=True)
+        return
+    # Сохраняем ID первого сообщения опубликованного поста.
+    await db.mark_published(sub_id, cb.from_user.id, sent[0].message_id)
+    await cb.answer("Опубликовано ✅")
+    log.info("заявка #%s опубликована админом %s", sub_id, cb.from_user.id)
+    link = ui.post_link(sent[0].message_id)
+    await _notify_author(
+        cb.bot, sub,
+        f"🎉 Ваше объявление <b>#{sub_id}</b> опубликовано в канале!"
+        f'\n\n<a href="{link}">Открыть пост</a>')
+    await send_card(cb.bot, cb.from_user.id, sub_id)
