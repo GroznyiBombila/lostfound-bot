@@ -279,3 +279,62 @@ async def on_publish(cb: CallbackQuery, state: FSMContext) -> None:
         f"🎉 Ваше объявление <b>#{sub_id}</b> опубликовано в канале!"
         f'\n\n<a href="{link}">Открыть пост</a>')
     await send_card(cb.bot, cb.from_user.id, sub_id)
+
+
+@router.callback_query(F.data.startswith(AdminCB.DELETE_PHOTO))
+async def on_delete_photo(cb: CallbackQuery) -> None:
+    sub_id, photo_id = _params(cb, AdminCB.DELETE_PHOTO)
+    if await _pending_or_alert(cb, sub_id) is None:
+        return
+    # Для удаления нужны ID заявки и конкретной фотографии.
+    await db.delete_photo(sub_id, photo_id)
+    await cb.answer("Фото удалено")
+    await send_card(cb.bot, cb.from_user.id, sub_id)
+
+@router.callback_query(F.data.startswith(AdminCB.EDIT))
+async def on_edit(cb: CallbackQuery, state: FSMContext) -> None:
+    (sub_id,) = _params(cb, AdminCB.EDIT)
+    sub = await _pending_or_alert(cb, sub_id)
+    if sub is None:
+        return
+    await cb.answer()
+    prompt = await cb.message.answer(
+        f"✏️ Пришлите новый текст объявления <b>#{sub_id}</b> "
+        f"(до {config.MAX_TEXT} символов). Текущий — нажмите, чтобы скопировать:\n\n"
+        f"<code>{html.escape(sub['text'])}</code>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            btn("↩️ Отмена", f"{AdminCB.CANCEL}{sub_id}")]]))
+    await state.set_state(AdminSt.edit_text)
+    # Сохраняем ID заявки и подсказки для следующего сообщения модератора.
+    await state.update_data(sub_id=sub_id, prompt_id=prompt.message_id)
+
+
+@router.message(AdminSt.edit_text, F.text)
+async def on_edit_text(msg: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    text = msg.text.strip()
+    if len(text) > config.MAX_TEXT:
+        await msg.answer(f"✂️ Длиннее {config.MAX_TEXT} символов ({len(text)}). "
+                         "Сократите и пришлите снова.")
+        return
+    await state.clear()
+    await _delete(msg.bot, msg.chat.id, [data["prompt_id"], msg.message_id])
+    # Запись изменится только пока заявка ещё ждёт модерации.
+    if not await db.update_text(data["sub_id"], text):
+        await msg.answer("Заявка уже обработана — текст не изменён.")
+    await send_card(msg.bot, msg.chat.id, data["sub_id"])
+
+
+@router.message(AdminSt.edit_text)
+async def on_edit_not_text(msg: Message) -> None:
+    await msg.answer("Нужен текст сообщением.")
+
+
+@router.callback_query(F.data.startswith(AdminCB.CANCEL))
+async def on_prompt_cancel(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await cb.answer()
+    try:
+        await cb.message.delete()
+    except Exception:
+        pass
