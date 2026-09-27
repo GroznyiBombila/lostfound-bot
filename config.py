@@ -25,3 +25,21 @@ CHANNEL_TITLE = os.environ.get("CHANNEL_TITLE", "Потеряшки МИСИС")
 # Telegram ID модераторов бота через запятую.
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
              if x.lstrip("-").isdigit()}
+
+# --- Хранилище ---
+DB_PATH = os.environ.get("DB_PATH", "data/lostfound.db")
+
+# --- Ограничения заявок ---
+MAX_TEXT = int(os.environ.get("MAX_TEXT", "800"))      # влезает в подпись к фото (1024)
+MAX_PHOTOS = 10                                        # лимит альбома Telegram
+MAX_PENDING_PER_USER = int(os.environ.get("MAX_PENDING_PER_USER", "3"))
+
+
+def validate() -> None:
+    """Проверка обязательных переменных перед запуском."""
+    missing = [n for n in ("BOT_TOKEN", "CHANNEL_ID", "CHANNEL_URL", "ADMIN_IDS") if not globals().get(n)]
+    if missing:
+        raise SystemExit(
+            "Не заданы обязательные переменные окружения: " + ", ".join(missing)
+            + " (скопируй .env.example → .env и заполни)"
+        )
