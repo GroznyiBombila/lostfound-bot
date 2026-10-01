@@ -76,3 +76,33 @@ async def close() -> None:
     if _db is not None:
         await _db.close()
         _db = None
+
+
+# --- заявки ---------------------------------------------------------------
+async def create_submission(user_id: int, username: str | None, full_name: str,
+                            kind: str, text: str, anonymous: bool,
+                            photos: list[str]) -> int:
+    cur = await _db.execute(
+        "INSERT INTO submissions (user_id, username, full_name, kind, text, "
+        "anonymous, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (user_id, username, full_name, kind, text, int(anonymous), _now()))
+    sub_id = cur.lastrowid
+    await _db.executemany(
+        "INSERT INTO photos (submission_id, file_id, position) VALUES (?, ?, ?)",
+        [(sub_id, fid, i) for i, fid in enumerate(photos)])
+    await _db.commit()
+    return sub_id
+
+
+async def get_submission(sub_id: int) -> dict | None:
+    async with _db.execute("SELECT * FROM submissions WHERE id = ?",
+                           (sub_id,)) as cur:
+        row = await cur.fetchone()
+    return dict(row) if row else None
+
+
+async def get_photos(sub_id: int) -> list[dict]:
+    async with _db.execute(
+            "SELECT id, file_id FROM photos WHERE submission_id = ? "
+            "ORDER BY position, id", (sub_id,)) as cur:
+        return [dict(r) for r in await cur.fetchall()]
