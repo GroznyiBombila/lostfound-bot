@@ -106,3 +106,22 @@ async def get_photos(sub_id: int) -> list[dict]:
             "SELECT id, file_id FROM photos WHERE submission_id = ? "
             "ORDER BY position, id", (sub_id,)) as cur:
         return [dict(r) for r in await cur.fetchall()]
+
+
+async def list_pending(limit: int = 30) -> list[dict]:
+    async with _db.execute(
+            "SELECT s.*, (SELECT COUNT(*) FROM photos p WHERE p.submission_id = s.id) "
+            "AS n_photos FROM submissions s WHERE status = 'pending' "
+            "ORDER BY id LIMIT ?", (limit,)) as cur:
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def count_pending(user_id: int | None = None) -> int:
+    if user_id is None:
+        sql, args = "SELECT COUNT(*) FROM submissions WHERE status = 'pending'", ()
+    else:
+        sql = ("SELECT COUNT(*) FROM submissions WHERE status = 'pending' "
+               "AND user_id = ?")
+        args = (user_id,)
+    async with _db.execute(sql, args) as cur:
+        return (await cur.fetchone())[0]
