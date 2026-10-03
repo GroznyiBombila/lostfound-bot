@@ -125,3 +125,21 @@ async def count_pending(user_id: int | None = None) -> int:
         args = (user_id,)
     async with _db.execute(sql, args) as cur:
         return (await cur.fetchone())[0]
+
+
+async def update_text(sub_id: int, text: str) -> bool:
+    """Правка текста админом — только пока заявка ждёт модерации."""
+    cur = await _db.execute(
+        "UPDATE submissions SET text = ? WHERE id = ? AND status = 'pending'",
+        (text, sub_id))
+    await _db.commit()
+    return cur.rowcount > 0
+
+
+async def delete_photo(sub_id: int, photo_id: int) -> bool:
+    """Удаление одной фотографии админом — только пока заявка ждёт модерации."""
+    cur = await _db.execute(
+        "DELETE FROM photos WHERE id = ? AND submission_id = ? AND submission_id IN "
+        "(SELECT id FROM submissions WHERE status = 'pending')", (photo_id, sub_id))
+    await _db.commit()
+    return cur.rowcount > 0
