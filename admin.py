@@ -338,3 +338,64 @@ async def on_prompt_cancel(cb: CallbackQuery, state: FSMContext) -> None:
         await cb.message.delete()
     except Exception:
         pass
+
+#отклонение
+@router.callback_query(F.data.startswith(AdminCB.REJECT))
+async def on_reject(cb: CallbackQuery, state: FSMContext) -> None:
+    (sub_id,) = _params(cb, AdminCB.REJECT)
+    if await _pending_or_alert(cb, sub_id) is None:
+        return
+    await cb.answer()
+    prompt = await cb.message.answer(
+        f"❌ Отклонение заявки <b>#{sub_id}</b>.\n\n"
+        "Напишите причину — её увидит автор. Или отклоните без причины.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [btn("Отклонить без причины", f"{AdminCB.REJECT_NOW}{sub_id}")],
+            [btn("↩️ Отмена", f"{AdminCB.CANCEL}{sub_id}")]]))
+    # Переводим диалог в режим ожидания причины отклонения.
+    await state.set_state(AdminSt.reject_reason)
+    await state.update_data(sub_id=sub_id, prompt_id=prompt.message_id)
+
+
+async def _do_reject(bot: Bot, admin_id: int, sub_id: int, reason: str | None) -> bool:
+    if not await db.reject(sub_id, admin_id, reason):
+        return False
+    sub = await db.get_submission(sub_id)
+    log.info("заявка #%s отклонена админом %s", sub_id, admin_id)
+    text = f"😔 Ваша заявка <b>#{sub_id}</b> отклонена модератором."
+    if reason:
+        # Экранируем текст причины перед вставкой в HTML-уведомление.
+        text += f"\n\nПричина: {html.escape(reason)}"
+    text += "\n\nМожно исправить объявление и отправить его заново из главного меню."
+    await _notify_author(bot, sub, text)
+    return True
+
+
+@router.callback_query(F.data.startswith(AdminCB.REJECT_NOW))
+async def on_reject_now(cb: CallbackQuery, state: FSMContext) -> None:
+    (sub_id,) = _params(cb, AdminCB.REJECT_NOW)
+    await state.clear()
+    ok = await _do_reject(cb.bot, cb.from_user.id, sub_id, None)
+    await cb.answer("Отклонено" if ok else "Заявка уже обработана.", show_alert=not ok)
+    try:
+        await cb.message.delete()
+    except Exception:
+        pass
+    await send_card(cb.bot, cb.from_user.id, sub_id)
+
+
+@router.message(AdminSt.reject_reason, F.text)
+async def on_reject_reason(msg: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    await state.clear()
+    await _delete(msg.bot, msg.chat.id, [data["prompt_id"], msg.message_id])
+    if not await _do_reject(msg.bot, msg.from_user.id, data["sub_id"],
+                            # Ограничиваем длину причины перед сохранением.
+                            msg.text.strip()[:500]):
+        await msg.answer("Заявка уже обработана.")
+    await send_card(msg.bot, msg.chat.id, data["sub_id"])
+
+
+@router.message(AdminSt.reject_reason)
+async def on_reject_not_text(msg: Message) -> None:
+    await msg.answer("Причину нужно написать текстом.")
