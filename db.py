@@ -143,3 +143,37 @@ async def delete_photo(sub_id: int, photo_id: int) -> bool:
         "(SELECT id FROM submissions WHERE status = 'pending')", (photo_id, sub_id))
     await _db.commit()
     return cur.rowcount > 0
+
+
+async def claim_for_publish(sub_id: int) -> bool:
+    """pending → publishing. False — заявку уже обработал другой админ."""
+    cur = await _db.execute(
+        "UPDATE submissions SET status = 'publishing' "
+        "WHERE id = ? AND status = 'pending'", (sub_id,))
+    await _db.commit()
+    return cur.rowcount > 0
+
+
+async def unclaim(sub_id: int) -> None:
+    """Публикация не удалась (нет прав в канале и т.п.) — вернуть в очередь."""
+    await _db.execute(
+        "UPDATE submissions SET status = 'pending' "
+        "WHERE id = ? AND status = 'publishing'", (sub_id,))
+    await _db.commit()
+
+
+async def mark_published(sub_id: int, admin_id: int, channel_msg_id: int) -> None:
+    await _db.execute(
+        "UPDATE submissions SET status = 'published', decided_at = ?, "
+        "decided_by = ?, channel_msg_id = ? WHERE id = ?",
+        (_now(), admin_id, channel_msg_id, sub_id))
+    await _db.commit()
+
+
+async def reject(sub_id: int, admin_id: int, reason: str | None) -> bool:
+    cur = await _db.execute(
+        "UPDATE submissions SET status = 'rejected', decided_at = ?, "
+        "decided_by = ?, reject_reason = ? WHERE id = ? AND status = 'pending'",
+        (_now(), admin_id, reason, sub_id))
+    await _db.commit()
+    return cur.rowcount > 0
