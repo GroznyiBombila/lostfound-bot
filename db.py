@@ -177,3 +177,34 @@ async def reject(sub_id: int, admin_id: int, reason: str | None) -> bool:
         (_now(), admin_id, reason, sub_id))
     await _db.commit()
     return cur.rowcount > 0
+
+
+# --- пользователи ---------------------------------------------------------
+async def mark_seen(user_id: int) -> bool:
+    """Отмечает, что пользователь открыл бота. True — открыл впервые."""
+    cur = await _db.execute(
+        "INSERT OR IGNORE INTO users (id, first_seen) VALUES (?, ?)",
+        (user_id, _now()))
+    await _db.commit()
+    return cur.rowcount > 0
+
+
+# --- настройки ------------------------------------------------------------
+MENU_PHOTO = "menu_photo"   # file_id фото главного меню
+
+
+async def get_setting(key: str) -> str | None:
+    async with _db.execute("SELECT value FROM settings WHERE key = ?",
+                           (key,)) as cur:
+        row = await cur.fetchone()
+    return row[0] if row else None
+
+
+async def set_setting(key: str, value: str | None) -> None:
+    if value is None:
+        await _db.execute("DELETE FROM settings WHERE key = ?", (key,))
+    else:
+        await _db.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    await _db.commit()
