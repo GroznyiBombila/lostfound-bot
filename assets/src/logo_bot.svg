@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <!--PARTS-->
+    <radialGradient id="bg" cx="0.3" cy="0.25" r="0.9">
+      <stop offset="0" stop-color="#3EF0D0"/>
+      <stop offset="0.5" stop-color="#14A3E0"/>
+      <stop offset="1" stop-color="#0B4FB0"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#bg)"/>
+  <rect width="640" height="640" fill="url(#hex)"/>
+  <circle cx="290" cy="260" r="230" fill="#ffffff" fill-opacity="0.10"/>
+
+  <use href="#spark" transform="translate(140 150) scale(1.3)" fill="#FFC83D"/>
+  <use href="#spark" transform="translate(520 200) scale(0.8)" fill="#ffffff"/>
+  <use href="#spark" transform="translate(110 400) scale(0.6)" fill="#ffffff" fill-opacity="0.8"/>
+
+  <g filter="url(#shadow)">
+    <use href="#mascot" transform="translate(278 262) scale(0.98)"/>
+  </g>
+
+  <!-- письмо-заявка, летит к маскоту -->
+  <g filter="url(#shadow)" transform="translate(372 400) rotate(-12)">
+    <use href="#envelope" transform="scale(1.15)"/>
+    <circle cx="168" cy="6" r="34" fill="#FFC83D" stroke="#0A2456" stroke-width="7"/>
+    <path d="M168 -10 V22 M152 6 H184" stroke="#0A2456" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <path d="M352 470 h-46 M362 506 h-70 M376 542 h-40" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="10" stroke-linecap="round"/>
+</svg>

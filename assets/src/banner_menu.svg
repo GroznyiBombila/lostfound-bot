@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <!--PARTS-->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A6DF0"/>
+      <stop offset="0.6" stop-color="#0E4BC0"/>
+      <stop offset="1" stop-color="#082E78"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7FD6FF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#7FD6FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#hex)"/>
+  <circle cx="965" cy="310" r="330" fill="url(#glow)"/>
+
+  <!-- текст -->
+  <g filter="url(#softshadow)">
+    <rect x="80" y="96" width="214" height="62" rx="31" fill="#ffffff"/>
+  </g>
+  <text x="187" y="139" text-anchor="middle" font-family="Unbounded" font-weight="900" font-size="32" fill="#0B3D91" letter-spacing="4">МИСИС</text>
+  <text x="74" y="272" font-family="Unbounded" font-weight="900" font-size="90" fill="#ffffff" letter-spacing="-2" filter="url(#softshadow)">Потеряшки</text>
+  <text x="80" y="362" font-family="Rubik" font-weight="600" font-size="48" fill="#DDF3FF">Потерял или нашёл</text>
+  <text x="80" y="422" font-family="Rubik" font-weight="600" font-size="48" fill="#DDF3FF">вещь в универе?</text>
+  <text x="80" y="530" font-family="Unbounded" font-weight="700" font-size="34"><tspan fill="#FF8A8A">#потеряно</tspan><tspan dx="26" fill="#5CF0B0">#найдено</tspan></text>
+
+  <!-- вещи вокруг маскота -->
+  <g filter="url(#softshadow)">
+    <use href="#key" transform="translate(735 76) rotate(-25) scale(1.0)"/>
+    <use href="#umbrella" transform="translate(1110 46) rotate(18) scale(0.95)"/>
+    <use href="#card" transform="translate(1088 430) rotate(12) scale(0.95)"/>
+    <use href="#mitten" transform="translate(905 488) rotate(-12) scale(0.8)"/>
+    <use href="#earbuds" transform="translate(628 322) rotate(-12) scale(0.8)"/>
+    <use href="#phone" transform="translate(1162 236) rotate(14) scale(0.8)"/>
+  </g>
+  <use href="#spark" transform="translate(1050 70) scale(1.4)" fill="#FFC83D"/>
+  <use href="#spark" transform="translate(1040 590) scale(1)" fill="#ffffff"/>
+  <use href="#spark" transform="translate(660 450) scale(0.8)" fill="#8FDCFF"/>
+  <use href="#spark" transform="translate(1236 380) scale(0.7)" fill="#ffffff"/>
+
+  <g filter="url(#shadow)">
+    <use href="#mascot" transform="translate(965 290) scale(0.82)"/>
+  </g>
+</svg>

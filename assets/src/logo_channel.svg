@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <!--PARTS-->
+    <radialGradient id="bg" cx="0.35" cy="0.28" r="0.85">
+      <stop offset="0" stop-color="#3A86FF"/>
+      <stop offset="0.55" stop-color="#1250C4"/>
+      <stop offset="1" stop-color="#082E78"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#bg)"/>
+  <rect width="640" height="640" fill="url(#hex)"/>
+  <circle cx="300" cy="270" r="230" fill="#7FC8FF" fill-opacity="0.12"/>
+
+  <use href="#spark" transform="translate(500 150) scale(1.5)" fill="#FFC83D"/>
+  <use href="#spark" transform="translate(130 430) scale(0.9)" fill="#8FDCFF"/>
+  <use href="#spark" transform="translate(470 330) scale(0.7)" fill="#ffffff"/>
+  <use href="#spark" transform="translate(165 150) scale(0.6)" fill="#ffffff" fill-opacity="0.8"/>
+
+  <g filter="url(#shadow)">
+    <use href="#mascot" transform="translate(300 252) scale(0.98)"/>
+  </g>
+
+  <g filter="url(#softshadow)">
+    <rect x="200" y="530" width="240" height="56" rx="28" fill="#ffffff"/>
+  </g>
+  <text x="320" y="570" text-anchor="middle" font-family="Unbounded" font-weight="900" font-size="32" fill="#0B3D91" letter-spacing="4">МИСИС</text>
+</svg>
