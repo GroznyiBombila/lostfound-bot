@@ -1,0 +1,117 @@
+"""Тексты, клавиатуры, вид публикации и главные экраны (меню / админ-панель).
+
+Правило нижней кнопки «🏠 Главное меню»: главное меню (и админ-панель — это
+главное меню админа) её снимает; любой другой экран начинается с сообщения,
+которое её показывает. Подэкраны, которые меню открывает В ТОМ ЖЕ сообщении
+(с инлайн-кнопкой «⬅️ Назад»), считаются частью меню."""
+import html
+import logging
+import os
+
+from aiogram import Bot
+from aiogram.types import (
+    FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto, Message,
+    ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove,
+)
+
+import config
+import db
+
+log = logging.getLogger("lostfound.ui")
+
+# Картинка меню: своя (file_id из админки) → иначе стандартный баннер из репо.
+# Значение PHOTO_OFF в настройке = админ выключил картинку совсем.
+DEFAULT_BANNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "banner_menu.png")
+PHOTO_OFF = "off"
+
+BTN_MENU = "🏠 Главное меню"
+
+KINDS = {
+    "lost":  {"emoji": "🔴", "title": "Потеряно", "tag": "#потеряно"},
+    "found": {"emoji": "🟢", "title": "Найдено", "tag": "#найдено"},
+}
+
+# Первое знакомство — подробно; дальше главное меню без лекций.
+WELCOME_TEXT = (
+    "👋 Привет! Это бот канала <b>потеряшек</b> нашего вуза.\n\n"
+    "<b>Как это работает</b>\n"
+    "1. Нажмите «😢 Потерял» или «🙌 Нашёл».\n"
+    "2. Опишите вещь: что, где и когда, и приложите фото, если есть.\n"
+    "3. Выберите подпись: анонимно (по умолчанию) или с вашим ником — "
+    "тогда с вами смогут связаться напрямую.\n"
+    "4. Отправьте заявку. Модератор проверит её и опубликует в канале — "
+    "бот сообщит, когда это произойдёт.\n\n"
+    "Вернуться сюда можно кнопкой «🏠 Главное меню» или командой /start."
+)
+MENU_TEXT = "🏠 <b>Главное меню</b>\n\nПотеряли или нашли вещь? Выберите 👇"
+
+ASK_TEXT = {
+    "lost": ("🔴 <b>Потеряно</b>\n\n"
+             "Опишите одним сообщением: что потеряли, где и когда примерно, "
+             "особые приметы. Можно приложить фото."),
+    "found": ("🟢 <b>Найдено</b>\n\n"
+              "Опишите одним сообщением: что нашли, где и когда, где вещь "
+              "сейчас и как её забрать. Можно приложить фото."),
+}
+
+STATUS_TITLE = {
+    "pending": "⏳ ждёт модерации",
+    "publishing": "⏳ публикуется",
+    "published": "✅ опубликована",
+    "rejected": "❌ отклонена",
+}
+
+
+# --- вид публикации -------------------------------------------------------
+def author_ref(user_id: int, username: str | None, full_name: str | None) -> str:
+    """@username, а если его нет — ссылка на профиль по имени."""
+    if username:
+        return f"@{username}"
+    name = html.escape(full_name or "автор")
+    return f'<a href="tg://user?id={user_id}">{name}</a>'
+
+
+def channel_footer(url: str | None) -> str:
+    """Подпись канала в конце поста — ссылка на канал (если ссылка известна)."""
+    title = html.escape(config.CHANNEL_TITLE)
+    return f'<a href="{url}">{title}</a>' if url else f"<b>{title}</b>"
+
+
+def render_post(kind: str, text: str, anonymous: bool, user_id: int,
+                username: str | None, full_name: str | None,
+                footer: str | None = None) -> str:
+    """Текст поста в канале (HTML). Он же — подпись к первому фото."""
+    k = KINDS[kind]
+    parts = [f"{k['emoji']} {k['tag']}",
+             html.escape(text.strip())]
+    if not anonymous:
+        parts.append("👤 " + author_ref(user_id, username, full_name))
+    if footer:
+        parts.append(footer)
+    return "\n\n".join(parts)
+
+
+def render_submission(sub: dict, footer: str | None = None) -> str:
+    return render_post(sub["kind"], sub["text"], bool(sub["anonymous"]),
+                       sub["user_id"], sub["username"], sub["full_name"], footer)
+
+
+async def send_post(bot: Bot, chat_id, sub: dict,
+                    photos: list[dict]) -> list[Message]:
+    """Отправляет публикацию как она есть: текстом, фото с подписью или альбомом.
+    Одна функция и для канала, и для предпросмотра у админа — что админ видит,
+    то и уйдёт в канал."""
+    text = render_submission(sub, channel_footer(config.CHANNEL_URL))
+    if not photos:
+        return [await bot.send_message(chat_id, text,
+                                       disable_web_page_preview=True)]
+    if len(photos) == 1:
+        return [await bot.send_photo(chat_id, photos[0]["file_id"], caption=text)]
+    media = [InputMediaPhoto(media=p["file_id"], caption=text if i == 0 else None)
+             for i, p in enumerate(photos)]
+    return await bot.send_media_group(chat_id, media)
+
+
+def post_link(msg_id: int) -> str:
+    """Ссылка на сообщение в настроенном публичном канале."""
+    return f"{config.CHANNEL_URL}/{msg_id}"
