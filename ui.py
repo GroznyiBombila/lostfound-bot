@@ -73,6 +73,7 @@ def author_ref(user_id: int, username: str | None, full_name: str | None) -> str
 
 def channel_footer(url: str | None) -> str:
     """Подпись канала в конце поста — ссылка на канал (если ссылка известна)."""
+    # Экранируем название перед вставкой в HTML-подпись канала.
     title = html.escape(config.CHANNEL_TITLE)
     return f'<a href="{url}">{title}</a>' if url else f"<b>{title}</b>"
 
@@ -114,6 +115,7 @@ async def send_post(bot: Bot, chat_id, sub: dict,
 
 def post_link(msg_id: int) -> str:
     """Ссылка на сообщение в настроенном публичном канале."""
+    # Дописываем Telegram ID сообщения, которое вернула публикация.
     return f"{config.CHANNEL_URL}/{msg_id}"
 
 
