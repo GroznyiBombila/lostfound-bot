@@ -120,6 +120,7 @@ def post_link(msg_id: int) -> str:
 
 
 def kb_menu() -> ReplyKeyboardMarkup:
+    # Нажатие нижней кнопки присылает боту обычное сообщение с BTN_MENU.
     return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=BTN_MENU)]],
                                resize_keyboard=True, is_persistent=True)
 
@@ -145,6 +146,7 @@ async def remove_reply_kb(bot: Bot, chat_id: int) -> None:
     """Снимает нижнюю панель: служебное сообщение с ReplyKeyboardRemove тут же
     удаляется, а панель остаётся снятой."""
     try:
+        # Скрываем нижнюю клавиатуру тихим служебным сообщением.
         m = await bot.send_message(chat_id, "⌛", reply_markup=ReplyKeyboardRemove(),
                                    disable_notification=True)
         await bot.delete_message(chat_id, m.message_id)
