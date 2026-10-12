@@ -115,3 +115,36 @@ async def send_post(bot: Bot, chat_id, sub: dict,
 def post_link(msg_id: int) -> str:
     """Ссылка на сообщение в настроенном публичном канале."""
     return f"{config.CHANNEL_URL}/{msg_id}"
+
+
+def kb_menu() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=BTN_MENU)]],
+                               resize_keyboard=True, is_persistent=True)
+
+
+def user_menu_kb(is_admin: bool = False,
+                 channel_url: str | None = None) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text="😢 Потерял", callback_data="u:lost"),
+             InlineKeyboardButton(text="🙌 Нашёл", callback_data="u:found")]]
+    if channel_url:
+        rows.append([InlineKeyboardButton(text="📢 Канал", url=channel_url)])
+    if is_admin:
+        rows.append([InlineKeyboardButton(text="🛠 Админ-панель",
+                                          callback_data="a:panel_new")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def btn(text: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=data)
+
+
+# --- главные экраны ------------------------------------------------------
+async def remove_reply_kb(bot: Bot, chat_id: int) -> None:
+    """Снимает нижнюю панель: служебное сообщение с ReplyKeyboardRemove тут же
+    удаляется, а панель остаётся снятой."""
+    try:
+        m = await bot.send_message(chat_id, "⌛", reply_markup=ReplyKeyboardRemove(),
+                                   disable_notification=True)
+        await bot.delete_message(chat_id, m.message_id)
+    except Exception as e:
+        log.info("не снял панель у %s: %s", chat_id, str(e)[:120])
