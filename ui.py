@@ -157,33 +157,42 @@ async def remove_reply_kb(bot: Bot, chat_id: int) -> None:
 async def send_user_menu(bot: Bot, chat_id: int, is_admin: bool = False) -> None:
     await remove_reply_kb(bot, chat_id)
     kb = user_menu_kb(is_admin, config.CHANNEL_URL)
+    # База отмечает первый показ меню, при повторном входе берём короткий текст.
     text = WELCOME_TEXT if await db.mark_seen(chat_id) else MENU_TEXT
+    # Получаем Telegram file_id или локальный файл стандартного баннера.
     photo = await menu_photo()
     if photo:
         try:
+            # Текст и кнопки идут в том же сообщении, что и баннер.
             await bot.send_photo(chat_id, photo, caption=text, reply_markup=kb)
             return
         except Exception as e:
             log.warning("фото меню не отправилось: %s", str(e)[:150])
+    # Если баннер выключен, отсутствует или не отправился, показываем текстовое меню.
     await bot.send_message(chat_id, text, reply_markup=kb)
 
 
 async def menu_photo() -> str | FSInputFile | None:
     """Что показать картинкой меню: file_id, файл баннера с диска или None."""
     custom = await db.get_setting(db.MENU_PHOTO)
+    # Сохранённый режим off отключает картинку.
     if custom == PHOTO_OFF:
         return None
+    # Telegram повторно отправит загруженное фото по сохранённому file_id.
     if custom:
         return custom
+    # Без сохранённой настройки загружаем готовый PNG из файлов проекта.
     return FSInputFile(DEFAULT_BANNER) if os.path.exists(DEFAULT_BANNER) else None
 
 
 async def menu_photo_state() -> str:
     custom = await db.get_setting(db.MENU_PHOTO)
+    # Режим баннера выводится строкой в админ-панели.
     return "нет" if custom == PHOTO_OFF else "своё" if custom else "стандартный баннер"
 
 
 async def admin_panel(note: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    # Для счётчика панели считаем заявки pending всех пользователей.
     n = await db.count_pending()
     text = (f"{note}\n\n" if note else "") + (
         "🛠 <b>Админ-панель</b>\n\n"
@@ -198,6 +207,7 @@ async def admin_panel(note: str = "") -> tuple[str, InlineKeyboardMarkup]:
 
 
 async def send_admin_panel(bot: Bot, chat_id: int, note: str = "") -> None:
+    # В главном экране админа тоже убираем нижнюю кнопку возврата.
     await remove_reply_kb(bot, chat_id)
     text, kb = await admin_panel(note)
     await bot.send_message(chat_id, text, reply_markup=kb)
