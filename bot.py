@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""
+Бот канала потеряшек вуза: предложка + админ канала.
+
+Пользователь: «Потерял» / «Нашёл» → текст + фото → анонимно или с ником →
+заявка на модерацию. Админ: предпросмотр, правка текста, удаление фото,
+публикация в канал или отклонение (автору приходит уведомление), фото
+главного меню.
+"""
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.types import BotCommand, CallbackQuery, Message
+
+import access
+import admin
+import config
+import db
+import ui
+import user
+
+logging.basicConfig(level=logging.INFO,
+                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("lostfound")
+
+# Общие входы в главное меню — раньше всех роутеров, чтобы работали из любого
+# состояния (посреди черновика, правки текста и т.д.).
+common = Router(name="common")
+common.message.filter(F.chat.type == "private")
+
+# Всё, что не поймали остальные роутеры.
+fallback = Router(name="fallback")
+fallback.message.filter(F.chat.type == "private")
