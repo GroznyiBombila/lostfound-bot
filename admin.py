@@ -399,3 +399,68 @@ async def on_reject_reason(msg: Message, state: FSMContext) -> None:
 @router.message(AdminSt.reject_reason)
 async def on_reject_not_text(msg: Message) -> None:
     await msg.answer("Причину нужно написать текстом.")
+    
+
+#баннер главного меню
+async def banner_screen() -> tuple[str, InlineKeyboardMarkup]:
+    # Из настройки определяем текущий режим баннера и доступные кнопки.
+    custom = await db.get_setting(db.MENU_PHOTO)
+    text = ("🖼 <b>Фото главного меню</b>\n\n"
+            f"Сейчас: {await ui.menu_photo_state()}.\n\n"
+            "Пришлите фото сюда — оно станет картинкой главного меню.")
+    rows = []
+    if custom != ui.PHOTO_OFF:
+        rows.append([btn("👁 Показать", AdminCB.BANNER_SHOW),
+                     btn("🚫 Без картинки", AdminCB.BANNER_OFF)])
+    if custom:
+        rows.append([btn("↩️ Стандартный баннер", AdminCB.BANNER_DEL)])
+    rows.append([btn("⬅️ Назад", AdminCB.BACK)])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == AdminCB.BANNER)
+async def on_banner(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(AdminSt.banner)
+    await cb.answer()
+    await _edit(cb, *await banner_screen())
+
+
+@router.callback_query(F.data == AdminCB.BANNER_SHOW)
+async def on_banner_show(cb: CallbackQuery) -> None:
+    photo = await ui.menu_photo()
+    await cb.answer()
+    if photo:
+        await cb.message.answer_photo(photo, caption="Текущее фото главного меню.",
+                                      reply_markup=ui.kb_menu())
+
+
+@router.callback_query(F.data == AdminCB.BANNER_DEL)
+async def on_banner_del(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    # Пустая настройка возвращает стандартный баннер.
+    await db.set_setting(db.MENU_PHOTO, None)
+    await cb.answer("Вернули стандартный баннер")
+    await _edit(cb, *await ui.admin_panel("↩️ В главном меню снова стандартный баннер."))
+
+
+@router.callback_query(F.data == AdminCB.BANNER_OFF)
+async def on_banner_off(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    # Отдельное значение выключает картинку главного меню.
+    await db.set_setting(db.MENU_PHOTO, ui.PHOTO_OFF)
+    await cb.answer("Картинка убрана")
+    await _edit(cb, *await ui.admin_panel("🚫 Главное меню теперь без картинки."))
+
+
+@router.message(AdminSt.banner, F.photo)
+async def on_banner_photo(msg: Message, state: FSMContext) -> None:
+    await state.clear()
+    # Сохраняем Telegram file_id самого большого размера фотографии.
+    await db.set_setting(db.MENU_PHOTO, msg.photo[-1].file_id)
+    log.info("фото меню обновил админ %s", msg.from_user.id)
+    await ui.send_admin_panel(msg.bot, msg.chat.id, "✅ Фото главного меню обновлено.")
+
+
+@router.message(AdminSt.banner)
+async def on_banner_other(msg: Message) -> None:
+    await msg.answer("Пришлите именно фото (со сжатием, не файлом).")
