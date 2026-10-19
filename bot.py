@@ -36,3 +36,29 @@ common.message.filter(F.chat.type == "private")
 # Всё, что не поймали остальные роутеры.
 fallback = Router(name="fallback")
 fallback.message.filter(F.chat.type == "private")
+
+
+async def open_home(bot: Bot, user_id: int, state: FSMContext) -> None:
+    """Главный экран: админу — админ-панель, остальным — меню потеряшек."""
+    user.drop_draft(user_id)
+    await state.clear()
+    if access.is_admin(user_id):
+        await ui.send_admin_panel(bot, user_id)
+    else:
+        await ui.send_user_menu(bot, user_id)
+
+
+@common.message(CommandStart())
+@common.message(F.text == ui.BTN_MENU)
+async def on_home(msg: Message, state: FSMContext) -> None:
+    await open_home(msg.bot, msg.from_user.id, state)
+
+
+@fallback.message()
+async def on_unknown_message(msg: Message, state: FSMContext) -> None:
+    await open_home(msg.bot, msg.from_user.id, state)
+
+
+@fallback.callback_query()
+async def on_stale_button(cb: CallbackQuery) -> None:
+    await cb.answer("Кнопка устарела. Нажмите /start", show_alert=True)
