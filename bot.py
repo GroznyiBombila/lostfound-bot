@@ -62,3 +62,24 @@ async def on_unknown_message(msg: Message, state: FSMContext) -> None:
 @fallback.callback_query()
 async def on_stale_button(cb: CallbackQuery) -> None:
     await cb.answer("Кнопка устарела. Нажмите /start", show_alert=True)
+
+
+async def main() -> None:
+    config.validate()
+    await db.init()
+    bot = Bot(config.BOT_TOKEN,
+              default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
+    dp.include_routers(common, admin.router, user.router, fallback)
+    await bot.set_my_commands([BotCommand(command="start", description="Главное меню")])
+    me = await bot.get_me()
+    log.info("бот @%s запущен, канал %s", me.username, config.CHANNEL_ID)
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        await db.close()
+        await bot.session.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
