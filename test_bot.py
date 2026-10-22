@@ -36,6 +36,7 @@ class FakeBot(Bot):
     """Bot, у которого каждый метод API записывается и получает фейковый ответ."""
 
     def __init__(self):
+        # Токен нужен конструктору aiogram, запросы перехватывает __call__.
         super().__init__("123:TEST")
         self.calls: list = []
         self.sent_messages: list[Message] = []
@@ -43,11 +44,14 @@ class FakeBot(Bot):
 
     def _msg(self, chat_id, **kw) -> Message:
         self._mid += 1
+        # Привязка к FakeBot направляет последующие действия с сообщением в тест.
         return Message(message_id=self._mid, date=datetime.now(),
                        chat=Chat(id=chat_id, type="private"), **kw).as_(self)
 
     async def __call__(self, method, request_timeout=None):
+        # Сохраняем запрос целиком, чтобы проверить адресата, текст и клавиатуру.
         self.calls.append(method)
+        # У альбома несколько ответных сообщений, у текста и фото одно.
         if isinstance(method, SendMediaGroup):
             return [self._msg(method.chat_id) for _ in method.media]
         if isinstance(method, SendMessage):
@@ -58,9 +62,11 @@ class FakeBot(Bot):
             return self._msg(method.chat_id, caption=method.caption)
         if isinstance(method, EditMessageText):
             return self._msg(method.chat_id)
+        # Для удалений и ответов на кнопки достаточно признака успеха.
         return True
 
     def sent(self, chat_id=None, kinds=(SendMessage, SendPhoto, SendMediaGroup)):
+        # Фильтруем исходящие запросы по типу и при необходимости по чату.
         return [c for c in self.calls if isinstance(c, kinds)
                 and (chat_id is None or c.chat_id == chat_id)]
 
@@ -88,6 +94,7 @@ def msg(uid, text=None, photo=None, caption=None, media_group_id=None, username=
                 text=text, caption=caption, media_group_id=media_group_id,
                 photo=[PhotoSize(file_id=photo, file_unique_id=photo, width=90,
                                  height=90)] if photo else None)
+    # Создаём входящее событие Telegram для прямой передачи в Dispatcher.
     return _update(message=m)
 
 
@@ -111,6 +118,7 @@ def _alerts(bot):
 async def _setup():
     tmp = tempfile.mkdtemp()
     await db.close()
+    # Для каждого сценария создаём отдельную SQLite с чистыми данными.
     await db.init(os.path.join(tmp, "test.db"))
     user.drafts.clear()
     user._card_tasks.clear()
@@ -131,15 +139,19 @@ def _detach_routers():
 
 # --- чистая логика --------------------------------------------------------
 def test_render_post():
+    # Анонимный пост скрывает ник и экранирует спецсимволы для HTML.
     anon = ui.render_post("lost", "Чёрный <рюкзак> & ключи", True, 1, "vasya", "Вася")
     assert anon.startswith("🔴 #потеряно\n") and "&lt;рюкзак&gt; &amp;" in anon
     assert "Потеряно" not in anon, "слово без хэштега не дублируется"
     assert "vasya" not in anon
+    # При открытом авторстве пост содержит хэштег и ник.
     named = ui.render_post("found", "Ключи", False, 1, "vasya", "Вася")
     assert named.endswith("👤 @vasya") and "#найдено" in named
+    # Ссылка на канал идёт после подписи автора.
     foot = ui.render_post("found", "Ключи", False, 1, "vasya", "Вася",
                           ui.channel_footer("https://t.me/x"))
     assert foot.endswith('👤 @vasya\n\n<a href="https://t.me/x">Потеряшки МИСИС</a>')
+    # Для автора без ника ссылка собирается по Telegram ID.
     nouser = ui.render_post("found", "Ключи", False, 42, None, "Вася <3")
     assert 'href="tg://user?id=42"' in nouser and "Вася &lt;3" in nouser
 
@@ -147,21 +159,28 @@ def test_render_post():
 async def _db_lifecycle():
     await db.close()
     await db.init(os.path.join(tempfile.mkdtemp(), "t.db"))
+    # Новая заявка попадает в очередь, а фотографии сохраняют порядок.
     sid = await db.create_submission(1, "u", "U", "lost", "текст", True, ["a", "b"])
     assert await db.count_pending() == 1 and await db.count_pending(1) == 1
     photos = await db.get_photos(sid)
     assert [p["file_id"] for p in photos] == ["a", "b"]
+    # Пока заявка в очереди, разрешены удаление фото и правка текста.
     assert await db.delete_photo(sid, photos[0]["id"])
     assert await db.update_text(sid, "новый")
+    # Только первая попытка может забрать заявку на публикацию.
     assert await db.claim_for_publish(sid)
     assert not await db.claim_for_publish(sid), "второй клик не должен публиковать"
+    # После неудачной публикации заявку можно забрать повторно.
     await db.unclaim(sid)
     assert await db.claim_for_publish(sid)
     await db.mark_published(sid, 9, 77)
+    # Опубликованная заявка закрыта для правки и отклонения.
     assert not await db.update_text(sid, "поздно"), "после публикации правка закрыта"
     assert not await db.reject(sid, 9, None)
+    # В базе остаются итоговый статус, изменённый текст и ID поста.
     s = await db.get_submission(sid)
     assert s["status"] == "published" and s["text"] == "новый" and s["channel_msg_id"] == 77
+    # Настройку баннера можно сохранить и удалить через None.
     await db.set_setting(db.MENU_PHOTO, "X")
     assert await db.get_setting(db.MENU_PHOTO) == "X"
     await db.set_setting(db.MENU_PHOTO, None)
