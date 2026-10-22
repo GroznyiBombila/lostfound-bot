@@ -1,8 +1,23 @@
 """Пользовательский сценарий создания объявлений."""
+import asyncio
+import logging
 from dataclasses import dataclass, field
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+import access
+import admin
+import config
+import db
+import ui
+from ui import btn
+
+log = logging.getLogger("lostfound.user")
+CARD_DELAY = 0.8
 
 
 class UserState(StatesGroup):
