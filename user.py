@@ -37,6 +37,10 @@ class Draft:
     photos: list[str] = field(default_factory=list)
     #анонимно или с ником
     anonymous: bool = True
+    #id карточки черновика в чате с пользователем
+    card_message_id: int | None = None
+    #флаг, что пользователь уже предупреждён о лимите фото
+    photo_limit_warned: bool = False
 
 
 router = Router(name="user")
