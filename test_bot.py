@@ -201,6 +201,7 @@ async def _full_flow():
     await dp.feed_update(bot, msg(USER, "/start"))
     sends = bot.sent(USER)
     assert isinstance(sends[0].reply_markup, ReplyKeyboardRemove)
+    # Проверяем две кнопки подачи заявки и отдельную ссылку на канал.
     datas = [b.callback_data for row in sends[-1].reply_markup.inline_keyboard for b in row]
     assert datas == ["u:lost", "u:found", None], datas
     assert sends[-1].reply_markup.inline_keyboard[1][0].url == "https://t.me/poteryashki_test"
@@ -230,6 +231,7 @@ async def _full_flow():
     cards = bot.sent(USER)
     assert len(cards) == 1, f"ожидалась одна карточка, а их {len(cards)}"
     assert "Фото: 3\n" in cards[0].text and "анонимно" in cards[0].text
+    # В черновике сохранены все фото по порядку и подпись к альбому.
     d = user.drafts[USER]
     assert d.photos == ["p1", "p2", "p3"] and d.text == "Синий зонт, ауд. 305"
 
@@ -249,17 +251,20 @@ async def _full_flow():
     # отправка → заявка в БД, автору подтверждение, админу карточка модерации
     bot.reset()
     await dp.feed_update(bot, cb(USER, "d:send"))
+    # Черновик исчезает, а заявка сохраняется с выбранным режимом авторства.
     assert USER not in user.drafts
     sub = await db.get_submission(1)
     assert sub["status"] == "pending" and sub["anonymous"] == 0
     assert "отправлена на модерацию" in bot.sent(USER)[-1].text
     assert isinstance(bot.sent(USER)[-1].reply_markup, ReplyKeyboardMarkup)
+    # Модератору приходят заголовок, предпросмотр и кнопки действий.
     adm = bot.sent(ADMIN)
     assert isinstance(adm[0].reply_markup, ReplyKeyboardMarkup), "заголовок несёт кнопку меню"
     assert isinstance(adm[1], SendMediaGroup) and len(adm[1].media) == 3
     assert "👤 @student" in adm[1].media[0].caption, "предпросмотр = вид в канале"
     ctrl = [b.callback_data for row in adm[2].reply_markup.inline_keyboard for b in row]
     assert "m:pub:1" in ctrl and "m:rej:1" in ctrl and "m:edit:1" in ctrl
+    # У каждого из трёх фото есть своя кнопка удаления.
     delph = [c for c in ctrl if c.startswith("m:delph:")]
     assert len(delph) == 3
 
@@ -289,6 +294,7 @@ async def _full_flow():
     assert len(chan) == 1 and isinstance(chan[0], SendPhoto)
     assert "Найден синий зонт?" in chan[0].caption and "@student" in chan[0].caption
     assert chan[0].caption.endswith('<a href="https://t.me/poteryashki_test">Потеряшки МИСИС</a>'), "подпись канала в конце"
+    # Автор получает ссылку на пост, а в базе сохраняется итоговый статус.
     note = bot.sent(USER)[-1]
     assert "опубликовано" in note.text and "t.me/poteryashki_test/" in note.text
     assert isinstance(note.reply_markup, ReplyKeyboardMarkup)
@@ -306,6 +312,7 @@ async def _full_flow():
     bot.reset()
     await dp.feed_update(bot, cb(ADMIN, "m:rej:2"))
     await dp.feed_update(bot, msg(ADMIN, "Студенческие сдаём в деканат", username="boss"))
+    # Причина видна автору и сохранена в БД, отправки в канал нет.
     s2 = await db.get_submission(2)
     assert s2["status"] == "rejected" and s2["reject_reason"].startswith("Студенческие")
     note = bot.sent(USER)[-1]
@@ -340,6 +347,7 @@ async def _full_flow():
     bot.reset()
     await dp.feed_update(bot, msg(USER, ui.BTN_MENU))
     assert isinstance(bot.sent(USER)[-1].photo, FSInputFile)
+    # Приветствие помещается в подпись Telegram к фотографии.
     assert len(ui.WELCOME_TEXT) < 1024
 
     # лимит заявок на модерации
@@ -535,11 +543,13 @@ def test_required_configuration():
     import config
     from unittest.mock import patch
 
+    # По очереди делаем каждую обязательную настройку пустой.
     for key, empty in (("BOT_TOKEN", ""), ("CHANNEL_ID", ""),
                        ("CHANNEL_URL", ""), ("ADMIN_IDS", set())):
         with patch.object(config, key, empty):
             try:
                 config.validate()
+            # Приложение должно остановиться и назвать недостающую настройку.
             except SystemExit as exc:
                 assert key in str(exc)
             else:
