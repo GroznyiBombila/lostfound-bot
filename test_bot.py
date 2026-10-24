@@ -157,3 +157,199 @@ async def _db_lifecycle():
 
 def test_db_lifecycle():
     asyncio.run(_db_lifecycle())
+
+
+# --- сценарии -------------------------------------------------------------
+async def _full_flow():
+    _detach_routers()
+    dp, bot = await _setup()
+
+    # /start у пользователя: панель снимается, меню с «Потерял/Нашёл»
+    await dp.feed_update(bot, msg(USER, "/start"))
+    sends = bot.sent(USER)
+    assert isinstance(sends[0].reply_markup, ReplyKeyboardRemove)
+    datas = [b.callback_data for row in sends[-1].reply_markup.inline_keyboard for b in row]
+    assert datas == ["u:lost", "u:found", None], datas
+    assert sends[-1].reply_markup.inline_keyboard[1][0].url == "https://t.me/poteryashki_test"
+    assert sends[-1].caption == ui.WELCOME_TEXT, "первый вход — подробное приветствие"
+    assert isinstance(sends[-1].photo, FSInputFile), "стандартный баннер грузится с диска"
+
+    # повторный вход в меню — коротко, стандартный баннер снова берётся с диска
+    bot.reset()
+    await dp.feed_update(bot, msg(USER, ui.BTN_MENU))
+    assert bot.sent(USER)[-1].caption == ui.MENU_TEXT
+    assert isinstance(bot.sent(USER)[-1].photo, FSInputFile)
+    assert any(isinstance(c, DeleteMessage) for c in bot.calls), "служебное сообщение удалено"
+
+    # «Потерял» → подсказка с нижней кнопкой «Главное меню»
+    bot.reset()
+    await dp.feed_update(bot, cb(USER, "u:lost"))
+    prompt = bot.sent(USER)[-1]
+    assert isinstance(prompt.reply_markup, ReplyKeyboardMarkup)
+    assert prompt.reply_markup.keyboard[0][0].text == ui.BTN_MENU
+
+    # альбом из 3 фото с подписью → одна карточка черновика
+    bot.reset()
+    for i, fid in enumerate(["p1", "p2", "p3"]):
+        await dp.feed_update(bot, msg(USER, photo=fid, media_group_id="g1",
+                                      caption="Синий зонт, ауд. 305" if i == 0 else None))
+    await asyncio.sleep(user.CARD_DELAY + 0.3)
+    cards = bot.sent(USER)
+    assert len(cards) == 1, f"ожидалась одна карточка, а их {len(cards)}"
+    assert "Фото: 3\n" in cards[0].text and "анонимно" in cards[0].text
+    d = user.drafts[USER]
+    assert d.photos == ["p1", "p2", "p3"] and d.text == "Синий зонт, ауд. 305"
+
+    # текст заменяет описание; слишком длинный — отбивается
+    await dp.feed_update(bot, msg(USER, "x" * 900))
+    assert "длиннее" in bot.sent(USER)[-1].text
+    await dp.feed_update(bot, msg(USER, "Синий зонт с белой ручкой, ауд. 305"))
+    await asyncio.sleep(user.CARD_DELAY + 0.3)
+    assert d.text.startswith("Синий зонт с белой")
+
+    # «С ником» → предпросмотр в карточке показывает @student
+    bot.reset()
+    await dp.feed_update(bot, cb(USER, "d:anon:0"))
+    edit = [c for c in bot.calls if isinstance(c, EditMessageText)][-1]
+    assert "👤 @student" in edit.text and not d.anonymous
+
+    # отправка → заявка в БД, автору подтверждение, админу карточка модерации
+    bot.reset()
+    await dp.feed_update(bot, cb(USER, "d:send"))
+    assert USER not in user.drafts
+    sub = await db.get_submission(1)
+    assert sub["status"] == "pending" and sub["anonymous"] == 0
+    assert "отправлена на модерацию" in bot.sent(USER)[-1].text
+    assert isinstance(bot.sent(USER)[-1].reply_markup, ReplyKeyboardMarkup)
+    adm = bot.sent(ADMIN)
+    assert isinstance(adm[0].reply_markup, ReplyKeyboardMarkup), "заголовок несёт кнопку меню"
+    assert isinstance(adm[1], SendMediaGroup) and len(adm[1].media) == 3
+    assert "👤 @student" in adm[1].media[0].caption, "предпросмотр = вид в канале"
+    ctrl = [b.callback_data for row in adm[2].reply_markup.inline_keyboard for b in row]
+    assert "m:pub:1" in ctrl and "m:rej:1" in ctrl and "m:edit:1" in ctrl
+    delph = [c for c in ctrl if c.startswith("m:delph:")]
+    assert len(delph) == 3
+
+    # не-админ не может нажать админскую кнопку
+    bot.reset()
+    await dp.feed_update(bot, cb(USER, "m:pub:1"))
+    assert (await db.get_submission(1))["status"] == "pending"
+
+    # админ удаляет 2 фото → карточка перерисована, старая удалена
+    bot.reset()
+    await dp.feed_update(bot, cb(ADMIN, delph[0]))
+    await dp.feed_update(bot, cb(ADMIN, delph[1]))
+    assert any(isinstance(c, DeleteMessages) for c in bot.calls)
+    assert len(await db.get_photos(1)) == 1
+    assert isinstance(bot.sent(ADMIN)[-2], SendPhoto), "одно фото — sendPhoto с подписью"
+
+    # админ правит текст
+    await dp.feed_update(bot, cb(ADMIN, "m:edit:1"))
+    await dp.feed_update(bot, msg(ADMIN, "Найден синий зонт? Нет — потерян! Ауд. 305",
+                                  username="boss"))
+    assert (await db.get_submission(1))["text"].startswith("Найден синий зонт?")
+
+    # публикация → пост в канал, автору ссылка, повторный клик не дублирует
+    bot.reset()
+    await dp.feed_update(bot, cb(ADMIN, "m:pub:1"))
+    chan = bot.sent(CHANNEL)
+    assert len(chan) == 1 and isinstance(chan[0], SendPhoto)
+    assert "Найден синий зонт?" in chan[0].caption and "@student" in chan[0].caption
+    assert chan[0].caption.endswith('<a href="https://t.me/poteryashki_test">Потеряшки МИСИС</a>'), "подпись канала в конце"
+    note = bot.sent(USER)[-1]
+    assert "опубликовано" in note.text and "t.me/poteryashki_test/" in note.text
+    assert isinstance(note.reply_markup, ReplyKeyboardMarkup)
+    assert (await db.get_submission(1))["status"] == "published"
+    bot.reset()
+    await dp.feed_update(bot, cb(ADMIN, "m:pub:1"))
+    assert not bot.sent(CHANNEL) and "уже обработана" in _alerts(bot)[0]
+
+    # вторая заявка (анонимная, без фото) → отклонение с причиной
+    await dp.feed_update(bot, cb(USER, "u:found"))
+    await dp.feed_update(bot, msg(USER, "Нашёл студенческий"))
+    await asyncio.sleep(user.CARD_DELAY + 0.3)
+    await dp.feed_update(bot, cb(USER, "d:send"))
+    assert (await db.get_submission(2))["anonymous"] == 1
+    bot.reset()
+    await dp.feed_update(bot, cb(ADMIN, "m:rej:2"))
+    await dp.feed_update(bot, msg(ADMIN, "Студенческие сдаём в деканат", username="boss"))
+    s2 = await db.get_submission(2)
+    assert s2["status"] == "rejected" and s2["reject_reason"].startswith("Студенческие")
+    note = bot.sent(USER)[-1]
+    assert "отклонена" in note.text and "деканат" in note.text
+    assert not bot.sent(CHANNEL)
+
+    # «Главное меню» из любого состояния → админ получает панель, не меню юзера
+    bot.reset()
+    await dp.feed_update(bot, msg(ADMIN, ui.BTN_MENU, username="boss"))
+    assert "Админ-панель" in bot.sent(ADMIN)[-1].text
+
+    # фото главного меню: админ загружает → у пользователя меню с картинкой
+    await dp.feed_update(bot, cb(ADMIN, "a:banner"))
+    await dp.feed_update(bot, msg(ADMIN, photo="BANNER", username="boss"))
+    assert await db.get_setting(db.MENU_PHOTO) == "BANNER"
+    bot.reset()
+    await dp.feed_update(bot, msg(USER, "/start"))
+    last = bot.sent(USER)[-1]
+    assert isinstance(last, SendPhoto) and last.photo == "BANNER"
+    assert last.caption == ui.MENU_TEXT
+    # новичок при картинке в меню — подробное приветствие в подписи (≤ 1024)
+    bot.reset()
+    await dp.feed_update(bot, msg(777, "/start", username="newbie"))
+    assert bot.sent(777)[-1].caption == ui.WELCOME_TEXT
+
+    # «Без картинки» → меню текстом; «Стандартный баннер» → снова баннер
+    await dp.feed_update(bot, cb(ADMIN, "a:banner_off"))
+    bot.reset()
+    await dp.feed_update(bot, msg(USER, ui.BTN_MENU))
+    assert bot.sent(USER)[-1].text == ui.MENU_TEXT
+    await dp.feed_update(bot, cb(ADMIN, "a:banner_del"))
+    bot.reset()
+    await dp.feed_update(bot, msg(USER, ui.BTN_MENU))
+    assert isinstance(bot.sent(USER)[-1].photo, FSInputFile)
+    assert len(ui.WELCOME_TEXT) < 1024
+
+    # лимит заявок на модерации
+    for i in range(3):
+        await db.create_submission(USER, "student", "Иван", "lost", f"t{i}", True, [])
+    bot.reset()
+    await dp.feed_update(bot, cb(USER, "u:lost"))
+    assert "уже 3 заявки" in _alerts(bot)[0]
+    await bot.session.close()
+    await db.close()
+
+
+def test_full_flow():
+    asyncio.run(_full_flow())
+
+
+def test_required_configuration():
+    import config
+    from unittest.mock import patch
+
+    for key, empty in (("BOT_TOKEN", ""), ("CHANNEL_ID", ""),
+                       ("CHANNEL_URL", ""), ("ADMIN_IDS", set())):
+        with patch.object(config, key, empty):
+            try:
+                config.validate()
+            except SystemExit as exc:
+                assert key in str(exc)
+            else:
+                raise AssertionError(f"{key} must be required")
+
+
+if __name__ == "__main__":
+    tests = [(n, f) for n, f in sorted(globals().items())
+             if n.startswith("test_") and callable(f)]
+    failed = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"OK   {name}")
+        except Exception as e:
+            failed += 1
+            import traceback
+            traceback.print_exc()
+            print(f"FAIL {name}: {e!r}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    sys.exit(1 if failed else 0)
