@@ -55,3 +55,11 @@ def drop_draft(user_id: int) -> None:
     """Удаляет незавершённое объявление пользователя."""
 
     drafts.pop(user_id, None)
+    task = _card_tasks.pop(user_id, None)
+    if task is not None:
+        task.cancel()
+
+
+# Отложенные обновления объединяют несколько быстрых сообщений в одну карточку.
+# задачи перерисовки карточки черновика: user_id -> asyncio.Task
+_card_tasks: dict[int, asyncio.Task] = {}
