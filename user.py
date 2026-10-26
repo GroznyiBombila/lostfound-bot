@@ -63,3 +63,22 @@ def drop_draft(user_id: int) -> None:
 # Отложенные обновления объединяют несколько быстрых сообщений в одну карточку.
 # задачи перерисовки карточки черновика: user_id -> asyncio.Task
 _card_tasks: dict[int, asyncio.Task] = {}
+
+
+# текст черновика, возвращает None или сообщение об ошибке
+def set_draft_text(draft: Draft, text: str) -> str | None:
+    """Проверяет описание и сохраняет его, если оно допустимо."""
+
+    #удаляем пробелы в начале и конце текста
+    cleaned_text = text.strip()
+    if len(cleaned_text) > config.MAX_TEXT:
+        return (
+            f"✂️ Текст длиннее {config.MAX_TEXT} символов ({len(cleaned_text)}). "
+            "Сократите, пожалуйста, и пришлите снова."
+        )
+
+    if cleaned_text:
+        draft.text = cleaned_text
+
+    # возвращаем None, если текст установлен успешно и ошибок нет
+    return None
