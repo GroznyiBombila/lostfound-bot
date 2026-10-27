@@ -82,3 +82,30 @@ def set_draft_text(draft: Draft, text: str) -> str | None:
 
     # возвращаем None, если текст установлен успешно и ошибок нет
     return None
+
+
+# --- карточка черновика ---------------------------------------------------
+def build_draft_text(draft: Draft, user) -> str:
+    """Формирует текст карточки с тем же представлением, что у публикации."""
+
+    # текст карточки черновика для пользователя
+    if draft.text:
+        body = ui.render_post(
+            draft.kind,
+            draft.text,
+            draft.anonymous,
+            user.id,
+            user.username,
+            user.full_name,
+            ui.channel_footer(config.CHANNEL_URL),
+        )
+    else:
+        body = "<i>Текст ещё не добавлен — пришлите описание сообщением.</i>"
+
+    signature = "🕶 анонимно" if draft.anonymous else "👤 с вашим ником"
+    return (
+        f"📝 <b>Черновик</b>\n\n{body}\n\n"
+        f"──────────\n📷 Фото: {len(draft.photos)}\n"
+        f"Подпись: {signature}\n\n"
+        "Новый текст заменит текущий, новые фото добавятся."
+    )
