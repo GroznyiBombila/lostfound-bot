@@ -109,3 +109,22 @@ def build_draft_text(draft: Draft, user) -> str:
         f"Подпись: {signature}\n\n"
         "Новый текст заменит текущий, новые фото добавятся."
     )
+
+
+#кнопки карточки черновика для пользователя
+def build_draft_keyboard(draft: Draft) -> InlineKeyboardMarkup:
+    """Показывает только те действия, которые доступны для текущего черновика."""
+
+    # --- кнопки карточки ------------------------------------------------------
+    rows = [[
+        btn(("✅ " if draft.anonymous else "") + "🕶 Анонимно", "d:anon:1"),
+        btn(("✅ " if not draft.anonymous else "") + "👤 С ником", "d:anon:0"),
+    ]]
+
+    if draft.photos:
+        rows.append([btn("🗑 Убрать все фото", "d:clear")])
+    if draft.text:
+        rows.append([btn("📨 Отправить на модерацию", "d:send")])
+    rows.append([btn("❌ Отменить", "d:cancel")])
+
+    return InlineKeyboardMarkup(inline_keyboard=rows)
