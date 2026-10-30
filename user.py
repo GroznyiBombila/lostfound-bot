@@ -128,3 +128,25 @@ def build_draft_keyboard(draft: Draft) -> InlineKeyboardMarkup:
     rows.append([btn("❌ Отменить", "d:cancel")])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def send_draft_card(bot: Bot, user) -> None:
+    """Пересоздаёт карточку, чтобы после новых сообщений она оставалась внизу чата."""
+
+    draft = drafts.get(user.id)
+    if draft is None:
+        return
+
+    if draft.card_message_id is not None:
+        try:
+            await bot.delete_message(user.id, draft.card_message_id)
+        except Exception as error:
+            log.debug("Не удалось удалить старую карточку %s: %s", user.id, error)
+
+    message = await bot.send_message(
+        user.id,
+        build_draft_text(draft, user),
+        reply_markup=build_draft_keyboard(draft),
+        disable_web_page_preview=True,
+    )
+    draft.card_message_id = message.message_id
