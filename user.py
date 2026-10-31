@@ -150,3 +150,25 @@ async def send_draft_card(bot: Bot, user) -> None:
         disable_web_page_preview=True,
     )
     draft.card_message_id = message.message_id
+
+
+# перерисовка карточки черновика с задержкой(debounce!!)
+def schedule_draft_card(bot: Bot, user) -> None:
+    """Откладывает обновление карточки и отменяет устаревшее ожидание."""
+
+    previous_task = _card_tasks.pop(user.id, None)
+    if previous_task is not None:
+        previous_task.cancel()
+
+    async def update_after_pause() -> None:
+        # задердка
+        await asyncio.sleep(CARD_DELAY)
+        if _card_tasks.get(user.id) is current_task:
+            _card_tasks.pop(user.id, None)
+        try:
+            await send_draft_card(bot, user)
+        except Exception as error:
+            log.warning("Не удалось обновить карточку %s: %s", user.id, str(error)[:150])
+
+    current_task = asyncio.create_task(update_after_pause())
+    _card_tasks[user.id] = current_task
