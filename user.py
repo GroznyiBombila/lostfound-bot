@@ -172,3 +172,19 @@ def schedule_draft_card(bot: Bot, user) -> None:
 
     current_task = asyncio.create_task(update_after_pause())
     _card_tasks[user.id] = current_task
+
+
+async def refresh_draft_card(callback: CallbackQuery, draft: Draft) -> None:
+    """Обновляет карточку на месте после нажатия её inline-кнопки."""
+
+    draft.card_message_id = callback.message.message_id
+    try:
+        await callback.message.edit_text(
+            build_draft_text(draft, callback.from_user),
+            reply_markup=build_draft_keyboard(draft),
+            disable_web_page_preview=True,
+        )
+    except TelegramBadRequest as error:
+        # «не изменилось» — это успех
+        if "not modified" not in str(error).lower():
+            raise
