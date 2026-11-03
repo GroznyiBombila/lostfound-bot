@@ -188,3 +188,33 @@ async def refresh_draft_card(callback: CallbackQuery, draft: Draft) -> None:
         # «не изменилось» — это успех
         if "not modified" not in str(error).lower():
             raise
+
+
+# --- старт заявки ---------------------------------------------------------
+@router.callback_query(F.data.in_({"u:lost", "u:found"}))
+async def start_draft(callback: CallbackQuery, state: FSMContext) -> None:
+    """Создаёт новый черновик после выбора потерянной или найденной вещи."""
+
+    #определяем вид заявки: потерял/нашёл
+    kind = callback.data.split(":", maxsplit=1)[1]
+    user_id = callback.from_user.id
+
+    # проверяем, не превышен ли лимит заявок на модерацию
+    if await db.count_pending(user_id) >= config.MAX_PENDING_PER_USER:
+        await callback.answer(
+            f"У вас уже {config.MAX_PENDING_PER_USER} заявки на модерации. "
+            "Дождитесь решения по ним.",
+            show_alert=True,
+        )
+        return
+
+    # удаляем старый черновик, если он был
+    drop_draft(user_id)
+    # новый черновик
+    drafts[user_id] = Draft(kind=kind)
+    # в состоянии сбора данных
+    await state.set_state(UserState.collecting)
+    # закрытие уведомления о нажатии кнопки
+    await callback.answer()
+    # просим пользователя прислать текст объявления
+    await callback.message.answer(ui.ASK_TEXT[kind], reply_markup=ui.kb_menu())
