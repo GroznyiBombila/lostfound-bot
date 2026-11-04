@@ -218,3 +218,22 @@ async def start_draft(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     # просим пользователя прислать текст объявления
     await callback.message.answer(ui.ASK_TEXT[kind], reply_markup=ui.kb_menu())
+
+
+# --- наполнение черновика -------------------------------------------------
+async def get_message_draft(message: Message, state: FSMContext) -> Draft | None:
+    """Возвращает черновик или восстанавливает меню после перезапуска бота."""
+
+    # получаем черновик по id пользователя, если его нет — возвращаем меню
+    # получаем черновик по id пользователя
+    draft = drafts.get(message.from_user.id)
+    # бот перезапускался — черновик в памяти потерян
+    if draft is None:
+        await state.clear()
+        await ui.send_user_menu(
+            message.bot,
+            message.chat.id,
+            access.is_admin(message.from_user.id),
+        )
+    # возвращаем черновик или None(если его нет)
+    return draft
