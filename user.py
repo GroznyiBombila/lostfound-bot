@@ -237,3 +237,20 @@ async def get_message_draft(message: Message, state: FSMContext) -> Draft | None
         )
     # возвращаем черновик или None(если его нет)
     return draft
+
+
+# если вводят текст
+@router.message(UserState.collecting, F.text)
+async def receive_text(message: Message, state: FSMContext) -> None:
+    """Принимает новое описание и обновляет предпросмотр."""
+
+    draft = await get_message_draft(message, state)
+    if draft is None:
+        return
+
+    error_text = set_draft_text(draft, message.text)
+    if error_text:
+        await message.answer(error_text)
+        return
+
+    schedule_draft_card(message.bot, message.from_user)
