@@ -17,6 +17,7 @@ import ui
 from ui import btn
 
 log = logging.getLogger("lostfound.user")
+# сек: ждём остальные фото альбома перед перерисовкой карточки
 CARD_DELAY = 0.8
 
 
@@ -252,5 +253,33 @@ async def receive_text(message: Message, state: FSMContext) -> None:
     if error_text:
         await message.answer(error_text)
         return
+
+    schedule_draft_card(message.bot, message.from_user)
+
+
+# фильтруем сообщения с фото, если пользователь в состоянии сбора данных
+@router.message(UserState.collecting, F.photo)
+async def receive_photo(message: Message, state: FSMContext) -> None:
+    """Добавляет фото к объявлению и учитывает ограничение Telegram."""
+
+    # обработка фото в черновике
+    draft = await get_message_draft(message, state)
+    if draft is None:
+        return
+
+    if len(draft.photos) < config.MAX_PHOTOS:
+        # телеграмм делает несколько размеров фото, берём последний (самый большой и качественный)
+        draft.photos.append(message.photo[-1].file_id)
+    elif not draft.photo_limit_warned:
+        draft.photo_limit_warned = True
+        await message.answer(
+            f"📷 Можно прикрепить не больше {config.MAX_PHOTOS} фото — лишние не добавлены."
+        )
+
+    # если есть подпись к фото, то добавляем её в текст черновика
+    if message.caption:
+        error_text = set_draft_text(draft, message.caption)
+        if error_text:
+            await message.answer(error_text)
 
     schedule_draft_card(message.bot, message.from_user)
