@@ -283,3 +283,14 @@ async def receive_photo(message: Message, state: FSMContext) -> None:
             await message.answer(error_text)
 
     schedule_draft_card(message.bot, message.from_user)
+
+
+#если вводят файл, а не фото
+@router.message(UserState.collecting, F.document.mime_type.startswith("image/"))
+async def reject_image_file(message: Message) -> None:
+    """Объясняет, почему изображение нужно отправлять как фото, а не файл."""
+
+    await message.answer(
+        "🖼 Пришлите картинку как <b>фото</b> (со сжатием), "
+        "а не файлом — так её можно опубликовать в канале."
+    )
