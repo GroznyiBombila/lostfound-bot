@@ -294,3 +294,11 @@ async def reject_image_file(message: Message) -> None:
         "🖼 Пришлите картинку как <b>фото</b> (со сжатием), "
         "а не файлом — так её можно опубликовать в канале."
     )
+
+
+# если вводят что-то, кроме текста или фото
+@router.message(UserState.collecting)
+async def reject_unsupported_content(message: Message) -> None:
+    """Подсказывает допустимые форматы содержимого объявления."""
+
+    await message.answer("К объявлению можно добавить только текст и фото.")
