@@ -302,3 +302,25 @@ async def reject_unsupported_content(message: Message) -> None:
     """Подсказывает допустимые форматы содержимого объявления."""
 
     await message.answer("К объявлению можно добавить только текст и фото.")
+
+
+async def get_callback_draft(
+    callback: CallbackQuery,
+    state: FSMContext,
+) -> Draft | None:
+    """Проверяет актуальность карточки перед выполнением её действия."""
+
+    draft = drafts.get(callback.from_user.id)
+    if draft is None:
+        await callback.answer("Черновик устарел — начните заново.", show_alert=True)
+        await state.clear()
+        try:
+            await callback.message.delete()
+        except Exception as error:
+            log.debug("Старая карточка уже удалена: %s", error)
+        await ui.send_user_menu(
+            callback.bot,
+            callback.from_user.id,
+            access.is_admin(callback.from_user.id),
+        )
+    return draft
