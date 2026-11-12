@@ -324,3 +324,24 @@ async def get_callback_draft(
             access.is_admin(callback.from_user.id),
         )
     return draft
+
+
+# обработка кнопок «Анонимно» / «С ником» в карточке черновика
+@router.callback_query(F.data.startswith("d:anon:"))
+async def change_anonymity(callback: CallbackQuery, state: FSMContext) -> None:
+    """Меняет подпись автора и перерисовывает карточку."""
+
+    draft = await get_callback_draft(callback, state)
+    if draft is None:
+        return
+
+    draft.anonymous = callback.data.endswith(":1")
+    if not draft.anonymous and not callback.from_user.username:
+        await callback.answer(
+            "У вас нет @username — в посте будет ссылка на профиль с вашим именем.",
+            show_alert=True,
+        )
+    else:
+        await callback.answer()
+
+    await refresh_draft_card(callback, draft)
