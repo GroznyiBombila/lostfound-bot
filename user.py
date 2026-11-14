@@ -345,3 +345,18 @@ async def change_anonymity(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer()
 
     await refresh_draft_card(callback, draft)
+
+
+# очистка фото черновика
+@router.callback_query(F.data == "d:clear")
+async def clear_draft_photos(callback: CallbackQuery, state: FSMContext) -> None:
+    """Удаляет все прикреплённые фото и сбрасывает предупреждение о лимите."""
+
+    draft = await get_callback_draft(callback, state)
+    if draft is None:
+        return
+
+    draft.photos.clear()
+    draft.photo_limit_warned = False
+    await callback.answer("Фото убраны")
+    await refresh_draft_card(callback, draft)
