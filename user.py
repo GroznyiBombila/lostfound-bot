@@ -360,3 +360,24 @@ async def clear_draft_photos(callback: CallbackQuery, state: FSMContext) -> None
     draft.photo_limit_warned = False
     await callback.answer("Фото убраны")
     await refresh_draft_card(callback, draft)
+
+
+# отмена черновика
+@router.callback_query(F.data == "d:cancel")
+async def cancel_draft(callback: CallbackQuery, state: FSMContext) -> None:
+    """Завершает сценарий и возвращает пользователя в главное меню."""
+
+    drop_draft(callback.from_user.id)
+    await state.clear()
+    await callback.answer("Черновик удалён")
+
+    try:
+        await callback.message.delete()
+    except Exception as error:
+        log.debug("Не удалось удалить карточку отменённого черновика: %s", error)
+
+    await ui.send_user_menu(
+        callback.bot,
+        callback.from_user.id,
+        access.is_admin(callback.from_user.id),
+    )
