@@ -381,3 +381,11 @@ async def cancel_draft(callback: CallbackQuery, state: FSMContext) -> None:
         callback.from_user.id,
         access.is_admin(callback.from_user.id),
     )
+
+
+def validate_submission(draft: Draft) -> str | None:
+    """Проверяет минимальные условия отправки объявления на модерацию."""
+
+    if not draft.text:
+        return "Добавьте описание текстом."
+    return None
