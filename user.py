@@ -389,3 +389,63 @@ def validate_submission(draft: Draft) -> str | None:
     if not draft.text:
         return "Добавьте описание текстом."
     return None
+
+
+# отправка черновика на модерацию
+@router.callback_query(F.data == "d:send")
+async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
+    """Передаёт подготовленное объявление в очередь модерации."""
+
+    draft = await get_callback_draft(callback, state)
+    if draft is None:
+        return
+
+    validation_error = validate_submission(draft)
+    if validation_error:
+        await callback.answer(validation_error, show_alert=True)
+        return
+
+    user_id = callback.from_user.id
+    if await db.count_pending(user_id) >= config.MAX_PENDING_PER_USER:
+        await callback.answer(
+            f"У вас уже {config.MAX_PENDING_PER_USER} заявки на модерации. "
+            "Дождитесь решения по ним.",
+            show_alert=True,
+        )
+        return
+
+    user = callback.from_user
+    submission_id = await db.create_submission(
+        user.id,
+        user.username,
+        user.full_name,
+        draft.kind,
+        draft.text,
+        draft.anonymous,
+        draft.photos,
+    )
+
+    drop_draft(user.id)
+    await state.clear()
+    await callback.answer()
+
+    try:
+        # удаляем кнопки карточки черновика, чтобы нельзя было нажать повторно
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception as error:
+        log.debug("Не удалось убрать кнопки отправленной карточки: %s", error)
+
+    await callback.message.answer(
+        f"✅ Заявка <b>#{submission_id}</b> отправлена на модерацию.\n"
+        "Как только её опубликуют или отклонят — я напишу сюда.",
+        reply_markup=ui.kb_menu(),
+    )
+
+    log.info(
+        "Заявка #%s от пользователя %s: %s, фотографий %s",
+        submission_id,
+        user.id,
+        draft.kind,
+        len(draft.photos),
+    )
+    await admin.notify_new(callback.bot, submission_id)
