@@ -56,9 +56,7 @@ def drop_draft(user_id: int) -> None:
     """Удаляет незавершённое объявление пользователя."""
 
     drafts.pop(user_id, None)
-    task = _card_tasks.pop(user_id, None)
-    if task is not None:
-        task.cancel()
+    cancel_card_update(user_id)
 
 
 # Отложенные обновления объединяют несколько быстрых сообщений в одну карточку.
@@ -449,3 +447,11 @@ async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
         len(draft.photos),
     )
     await admin.notify_new(callback.bot, submission_id)
+
+
+def cancel_card_update(user_id: int) -> None:
+    """Отменяет ожидающее обновление карточки при завершении сценария."""
+
+    task = _card_tasks.pop(user_id, None)
+    if task is not None and not task.done():
+        task.cancel()
