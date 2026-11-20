@@ -160,12 +160,16 @@ def schedule_draft_card(bot: Bot, user) -> None:
         previous_task.cancel()
 
     async def update_after_pause() -> None:
-        # задердка
-        await asyncio.sleep(CARD_DELAY)
-        if _card_tasks.get(user.id) is current_task:
-            _card_tasks.pop(user.id, None)
         try:
+            # задердка
+            await asyncio.sleep(CARD_DELAY)
+            # в момент отправки карточки черновик мог быть удалён (отменён пользователем)
+            if _card_tasks.get(user.id) is not current_task:
+                return
+            _card_tasks.pop(user.id, None)
             await send_draft_card(bot, user)
+        except asyncio.CancelledError:
+            raise
         except Exception as error:
             log.warning("Не удалось обновить карточку %s: %s", user.id, str(error)[:150])
 
