@@ -180,6 +180,9 @@ def schedule_draft_card(bot: Bot, user) -> None:
 async def refresh_draft_card(callback: CallbackQuery, draft: Draft) -> None:
     """Обновляет карточку на месте после нажатия её inline-кнопки."""
 
+    if not isinstance(callback.message, Message):
+        return
+
     draft.card_message_id = callback.message.message_id
     try:
         await callback.message.edit_text(
@@ -219,8 +222,9 @@ async def start_draft(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(UserState.collecting)
     # закрытие уведомления о нажатии кнопки
     await callback.answer()
-    # просим пользователя прислать текст объявления
-    await callback.message.answer(ui.ASK_TEXT[kind], reply_markup=ui.kb_menu())
+    if isinstance(callback.message, Message):
+        # просим пользователя прислать текст объявления
+        await callback.message.answer(ui.ASK_TEXT[kind], reply_markup=ui.kb_menu())
 
 
 # --- наполнение черновика -------------------------------------------------
@@ -432,8 +436,9 @@ async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
 
     try:
-        # удаляем кнопки карточки черновика, чтобы нельзя было нажать повторно
-        await callback.message.edit_reply_markup(reply_markup=None)
+        if isinstance(callback.message, Message):
+            # удаляем кнопки карточки черновика, чтобы нельзя было нажать повторно
+            await callback.message.edit_reply_markup(reply_markup=None)
     except Exception as error:
         log.debug("Не удалось убрать кнопки отправленной карточки: %s", error)
 
