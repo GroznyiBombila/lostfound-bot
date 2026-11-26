@@ -209,6 +209,10 @@ async def start_draft(callback: CallbackQuery, state: FSMContext) -> None:
 
     #определяем вид заявки: потерял/нашёл
     kind = callback.data.split(":", maxsplit=1)[1]
+    if kind not in ui.ASK_TEXT:
+        await callback.answer("Неизвестный тип объявления.", show_alert=True)
+        return
+
     user_id = callback.from_user.id
 
     # проверяем, не превышен ли лимит заявок на модерацию
