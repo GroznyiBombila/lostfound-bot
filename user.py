@@ -402,8 +402,10 @@ async def cancel_draft(callback: CallbackQuery, state: FSMContext) -> None:
 def validate_submission(draft: Draft) -> str | None:
     """Проверяет минимальные условия отправки объявления на модерацию."""
 
-    if not draft.text:
+    if not draft.text.strip():
         return "Добавьте описание текстом."
+    if len(draft.photos) > config.MAX_PHOTOS:
+        return f"Можно прикрепить не больше {config.MAX_PHOTOS} фото."
     return None
 
 
