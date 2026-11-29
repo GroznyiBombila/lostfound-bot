@@ -99,6 +99,7 @@ def msg(uid, text=None, photo=None, caption=None, media_group_id=None, username=
 
 
 def cb(uid, data, username="student", message_id=None):
+    # Кнопки черновика по умолчанию относятся к его актуальной карточке.
     if message_id is None and data.startswith("d:"):
         draft = user.drafts.get(uid)
         if draft is not None:
@@ -372,6 +373,7 @@ async def _prepare_user_draft(dp, bot, text="Описание объявлени
 
 
 async def _cancel_card_while_sending():
+    # Задерживаем отправку карточки, чтобы успеть отменить черновик.
     class BlockingBot(FakeBot):
         def __init__(self):
             super().__init__()
@@ -394,6 +396,7 @@ async def _cancel_card_while_sending():
     user.schedule_draft_card(bot, _user(USER))
 
     await asyncio.wait_for(bot.card_started.wait(), timeout=user.CARD_DELAY + 2)
+    # Отменяем черновик, пока отправка карточки ещё ожидает завершения.
     user.drop_draft(USER)
     bot.allow_card_send.set()
     await asyncio.wait_for(bot.card_deleted.wait(), timeout=2)
@@ -401,6 +404,7 @@ async def _cancel_card_while_sending():
     sent_cards = [message for message in bot.sent_messages
                   if message.chat.id == USER and "Черновик" in (message.text or "")]
     deleted_ids = [call.message_id for call in bot.calls if isinstance(call, DeleteMessage)]
+    # Когда отправка завершается, бот удаляет уже устаревшую карточку.
     assert len(sent_cards) == 1
     assert sent_cards[0].message_id in deleted_ids
     await bot.session.close()
@@ -416,8 +420,10 @@ async def _invalid_photo_caption_is_not_saved():
     _detach_routers()
     dp, bot = await _setup()
     await dp.feed_update(bot, cb(USER, "u:lost"))
+    # Имитируем фото, подпись к которому превышает лимит.
     await dp.feed_update(bot, msg(USER, photo="photo-1", caption="x" * 900))
 
+    # Ни фото, ни подпись не попадают в черновик, пользователю приходит ошибка.
     draft = user.drafts[USER]
     assert draft.photos == []
     assert draft.text == ""
@@ -439,6 +445,7 @@ async def _concurrent_start_and_send():
     allow_create = asyncio.Event()
     original_create = db.create_submission
 
+    # Останавливаем сохранение заявки, чтобы управлять порядком двух событий.
     async def blocked_create(*args, **kwargs):
         create_started.set()
         await allow_create.wait()
@@ -450,6 +457,7 @@ async def _concurrent_start_and_send():
             dp.feed_update(bot, cb(USER, "d:send", message_id=old_card_id))
         )
         await asyncio.wait_for(create_started.wait(), timeout=2)
+        # Начинаем заявку «Нашёл», пока предыдущая ещё отправляется.
         start_task = asyncio.create_task(
             dp.feed_update(bot, cb(USER, "u:found", message_id=5))
         )
@@ -459,10 +467,12 @@ async def _concurrent_start_and_send():
     finally:
         db.create_submission = original_create
 
+    # Первая заявка записана один раз, а новый черновик сохранился.
     assert await db.count_pending(USER) == 1
     current = user.drafts.get(USER)
     assert current is not None and current is not draft
     assert current.kind == "found"
+    # После обоих действий записи о блокировках очищены.
     assert not user._submission_locks._entries
     assert not user._card_locks._entries
     await bot.session.close()
@@ -482,6 +492,7 @@ async def _concurrent_cancel_and_send():
     allow_create = asyncio.Event()
     original_create = db.create_submission
 
+    # Ставим сохранение на паузу, чтобы отмена пересеклась с отправкой.
     async def blocked_create(*args, **kwargs):
         create_started.set()
         await allow_create.wait()
@@ -493,6 +504,7 @@ async def _concurrent_cancel_and_send():
             dp.feed_update(bot, cb(USER, "d:send", message_id=card_id))
         )
         await asyncio.wait_for(create_started.wait(), timeout=2)
+        # Нажимаем «Отменить» на той же карточке во время отправки.
         cancel_task = asyncio.create_task(
             dp.feed_update(bot, cb(USER, "d:cancel", message_id=card_id))
         )
@@ -502,8 +514,10 @@ async def _concurrent_cancel_and_send():
     finally:
         db.create_submission = original_create
 
+    # Начатая отправка сохраняет одну заявку, черновик удаляется.
     assert await db.count_pending(USER) == 1
     assert USER not in user.drafts
+    # Записи о блокировках больше не нужны и удалены.
     assert not user._submission_locks._entries
     assert not user._card_locks._entries
     await bot.session.close()
@@ -524,12 +538,14 @@ async def _lock_pool_releases_entries():
         async with pool.hold(USER):
             entered.set()
 
+    # Пока первая корутина держит блокировку, вторая ждёт с тем же ID.
     async with pool.hold(USER):
         task = asyncio.create_task(second())
         await asyncio.wait_for(waiting.wait(), timeout=2)
         assert pool._entries[USER].users == 2
         assert not entered.is_set()
 
+    # После освобождения вторая входит, затем запись удаляется из пула.
     await asyncio.wait_for(task, timeout=2)
     assert entered.is_set()
     assert not pool._entries
