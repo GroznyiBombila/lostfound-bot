@@ -7,6 +7,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 from aiogram import Bot, F, Router
@@ -73,7 +74,7 @@ class _LockPool:
         self._entries: dict[int, _LockEntry] = {}
 
     @asynccontextmanager
-    async def hold(self, user_id: int):
+    async def hold(self, user_id: int) -> AsyncIterator[None]:
         entry = self._entries.get(user_id)
         if entry is None:
             entry = _LockEntry()
@@ -350,8 +351,6 @@ async def get_message_draft(message: Message, state: FSMContext) -> Draft | None
 # если вводят текст
 @router.message(UserSt.collecting, F.text)
 async def receive_text(message: Message, state: FSMContext) -> None:
-    """Принимает новое описание и обновляет предпросмотр."""
-
     draft = await get_message_draft(message, state)
     if draft is None:
         return
@@ -367,8 +366,6 @@ async def receive_text(message: Message, state: FSMContext) -> None:
 # фильтруем сообщения с фото, если пользователь в состоянии сбора данных
 @router.message(UserSt.collecting, F.photo)
 async def receive_photo(message: Message, state: FSMContext) -> None:
-    """Добавляет фото к объявлению и учитывает ограничение Telegram."""
-
     # обработка фото в черновике
     draft = await get_message_draft(message, state)
     if draft is None:
@@ -448,8 +445,6 @@ async def get_callback_draft(
 # обработка кнопок «Анонимно» / «С ником» в карточке черновика
 @router.callback_query(F.data.startswith("d:anon:"))
 async def change_anonymity(callback: CallbackQuery, state: FSMContext) -> None:
-    """Меняет подпись автора и перерисовывает карточку."""
-
     draft = await get_callback_draft(callback, state)
     if draft is None:
         return
