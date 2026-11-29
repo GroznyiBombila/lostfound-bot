@@ -317,12 +317,14 @@ async def start_draft(callback: CallbackQuery, state: FSMContext) -> None:
             )
             return
 
-        # удаляем старый черновик, если он был
-        drop_draft(user_id)
-        # новый черновик
-        drafts[user_id] = Draft(kind=kind)
-        # в состоянии сбора данных
-        await state.set_state(UserSt.collecting)
+        # Карточка не должна обновляться одновременно с заменой черновика.
+        async with _card_locks.hold(user_id):
+            # удаляем старый черновик, если он был
+            drop_draft(user_id)
+            # новый черновик
+            drafts[user_id] = Draft(kind=kind)
+            # в состоянии сбора данных
+            await state.set_state(UserSt.collecting)
 
     # закрытие уведомления о нажатии кнопки
     await callback.answer()
@@ -488,8 +490,12 @@ async def cancel_draft(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer("Черновик уже изменился.", show_alert=True)
             return
 
-        drop_draft(user_id)
-        await state.clear()
+        async with _card_locks.hold(user_id):
+            if drafts.get(user_id) is not draft:
+                await callback.answer("Черновик уже изменился.", show_alert=True)
+                return
+            drop_draft(user_id)
+            await state.clear()
 
     await callback.answer("Черновик удалён")
     if isinstance(callback.message, Message):
@@ -564,8 +570,9 @@ async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
             draft.photos,
         )
 
-        drop_draft(user_id)
-        await state.clear()
+        async with _card_locks.hold(user_id):
+            drop_draft(user_id)
+            await state.clear()
 
     await callback.answer()
 
@@ -577,7 +584,7 @@ async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
             log.debug("Не удалось убрать кнопки отправленной карточки: %s", error)
 
         await callback.message.answer(
-            f"✅ Заявка <b>#{submission_id}</b> отправлена на модерацию.\\n"
+            f"✅ Заявка <b>#{submission_id}</b> отправлена на модерацию.\n"
             "Как только её опубликуют или отклонят — я напишу сюда.",
             reply_markup=ui.kb_menu(),
         )

@@ -38,6 +38,7 @@ class FakeBot(Bot):
     def __init__(self):
         super().__init__("123:TEST")
         self.calls: list = []
+        self.sent_messages: list[Message] = []
         self._mid = 1000
 
     def _msg(self, chat_id, **kw) -> Message:
@@ -50,7 +51,10 @@ class FakeBot(Bot):
         if isinstance(method, SendMediaGroup):
             return [self._msg(method.chat_id) for _ in method.media]
         if isinstance(method, (SendMessage, SendPhoto)):
-            return self._msg(method.chat_id)
+            message = self._msg(method.chat_id)
+            if isinstance(method, SendMessage):
+                self.sent_messages.append(message)
+            return message
         if isinstance(method, EditMessageText):
             return self._msg(method.chat_id)
         return True
@@ -61,6 +65,7 @@ class FakeBot(Bot):
 
     def reset(self):
         self.calls.clear()
+        self.sent_messages.clear()
 
 
 def _user(uid, username="student"):
@@ -331,18 +336,29 @@ def test_full_flow():
     asyncio.run(_full_flow())
 
 
+async def _prepare_user_draft(dp, bot, text="Описание объявления"):
+    await dp.feed_update(bot, cb(USER, "u:lost"))
+    await dp.feed_update(bot, msg(USER, text))
+    await asyncio.sleep(user.CARD_DELAY + 0.2)
+    return user.drafts[USER]
+
+
 async def _cancel_card_while_sending():
     class BlockingBot(FakeBot):
         def __init__(self):
             super().__init__()
             self.card_started = asyncio.Event()
             self.allow_card_send = asyncio.Event()
+            self.card_deleted = asyncio.Event()
 
         async def __call__(self, method, request_timeout=None):
             if isinstance(method, SendMessage) and "Черновик" in (method.text or ""):
                 self.card_started.set()
                 await self.allow_card_send.wait()
-            return await super().__call__(method, request_timeout)
+            result = await super().__call__(method, request_timeout)
+            if isinstance(method, DeleteMessage):
+                self.card_deleted.set()
+            return result
 
     bot = BlockingBot()
     draft = user.Draft(kind="lost", text="Описание")
@@ -352,10 +368,10 @@ async def _cancel_card_while_sending():
     await asyncio.wait_for(bot.card_started.wait(), timeout=user.CARD_DELAY + 2)
     user.drop_draft(USER)
     bot.allow_card_send.set()
-    await asyncio.sleep(0.1)
+    await asyncio.wait_for(bot.card_deleted.wait(), timeout=2)
 
-    sent_cards = [call for call in bot.sent(USER) if isinstance(call, SendMessage)
-                  and "Черновик" in (call.text or "")]
+    sent_cards = [message for message in bot.sent_messages
+                  if message.chat.id == USER and "Черновик" in (message.text or "")]
     deleted_ids = [call.message_id for call in bot.calls if isinstance(call, DeleteMessage)]
     assert len(sent_cards) == 1
     assert sent_cards[0].message_id in deleted_ids
@@ -364,6 +380,114 @@ async def _cancel_card_while_sending():
 
 def test_cancel_card_while_sending():
     asyncio.run(_cancel_card_while_sending())
+
+
+
+
+async def _invalid_photo_caption_is_not_saved():
+    _detach_routers()
+    dp, bot = await _setup()
+    await dp.feed_update(bot, cb(USER, "u:lost"))
+    await dp.feed_update(bot, msg(USER, photo="photo-1", caption="x" * 900))
+
+    draft = user.drafts[USER]
+    assert draft.photos == []
+    assert draft.text == ""
+    assert "длиннее" in bot.sent(USER)[-1].text
+    await bot.session.close()
+    await db.close()
+
+
+def test_invalid_photo_caption_is_not_saved():
+    asyncio.run(_invalid_photo_caption_is_not_saved())
+
+
+async def _concurrent_start_and_send():
+    _detach_routers()
+    dp, bot = await _setup()
+    draft = await _prepare_user_draft(dp, bot)
+    old_card_id = draft.card_message_id
+    create_started = asyncio.Event()
+    allow_create = asyncio.Event()
+    original_create = db.create_submission
+
+    async def blocked_create(*args, **kwargs):
+        create_started.set()
+        await allow_create.wait()
+        return await original_create(*args, **kwargs)
+
+    db.create_submission = blocked_create
+    try:
+        send_task = asyncio.create_task(
+            dp.feed_update(bot, cb(USER, "d:send", message_id=old_card_id))
+        )
+        await asyncio.wait_for(create_started.wait(), timeout=2)
+        start_task = asyncio.create_task(
+            dp.feed_update(bot, cb(USER, "u:found", message_id=5))
+        )
+        await asyncio.sleep(0)
+        allow_create.set()
+        await asyncio.gather(send_task, start_task)
+    finally:
+        db.create_submission = original_create
+
+    assert await db.count_pending(USER) == 1
+    current = user.drafts.get(USER)
+    assert current is not None and current is not draft
+    assert current.kind == "found"
+    assert not user._submission_locks._entries
+    assert not user._card_locks._entries
+    await bot.session.close()
+    await db.close()
+
+
+def test_concurrent_start_and_send():
+    asyncio.run(_concurrent_start_and_send())
+
+
+async def _concurrent_cancel_and_send():
+    _detach_routers()
+    dp, bot = await _setup()
+    draft = await _prepare_user_draft(dp, bot)
+    card_id = draft.card_message_id
+    create_started = asyncio.Event()
+    allow_create = asyncio.Event()
+    original_create = db.create_submission
+
+    async def blocked_create(*args, **kwargs):
+        create_started.set()
+        await allow_create.wait()
+        return await original_create(*args, **kwargs)
+
+    db.create_submission = blocked_create
+    try:
+        send_task = asyncio.create_task(
+            dp.feed_update(bot, cb(USER, "d:send", message_id=card_id))
+        )
+        await asyncio.wait_for(create_started.wait(), timeout=2)
+        cancel_task = asyncio.create_task(
+            dp.feed_update(bot, cb(USER, "d:cancel", message_id=card_id))
+        )
+        await asyncio.sleep(0)
+        allow_create.set()
+        await asyncio.gather(send_task, cancel_task)
+    finally:
+        db.create_submission = original_create
+
+    assert await db.count_pending(USER) == 1
+    assert USER not in user.drafts
+    assert not user._submission_locks._entries
+    assert not user._card_locks._entries
+    await bot.session.close()
+    await db.close()
+
+
+def test_concurrent_cancel_and_send():
+    asyncio.run(_concurrent_cancel_and_send())
+
+
+def test_lock_pool_releases_entries():
+    asyncio.run(_lock_pool_releases_entries())
 
 
 def test_required_configuration():
