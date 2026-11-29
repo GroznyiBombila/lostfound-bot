@@ -454,11 +454,12 @@ async def send_draft(callback: CallbackQuery, state: FSMContext) -> None:
     except Exception as error:
         log.debug("Не удалось убрать кнопки отправленной карточки: %s", error)
 
-    await callback.message.answer(
-        f"✅ Заявка <b>#{submission_id}</b> отправлена на модерацию.\n"
-        "Как только её опубликуют или отклонят — я напишу сюда.",
-        reply_markup=ui.kb_menu(),
-    )
+    if isinstance(callback.message, Message):
+        await callback.message.answer(
+            f"✅ Заявка <b>#{submission_id}</b> отправлена на модерацию.\n"
+            "Как только её опубликуют или отклонят — я напишу сюда.",
+            reply_markup=ui.kb_menu(),
+        )
 
     log.info(
         "Заявка #%s от пользователя %s: %s, фотографий %s",
