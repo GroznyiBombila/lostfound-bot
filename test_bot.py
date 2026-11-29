@@ -85,9 +85,13 @@ def msg(uid, text=None, photo=None, caption=None, media_group_id=None, username=
     return _update(message=m)
 
 
-def cb(uid, data, username="student"):
-    m = Message(message_id=5, date=datetime.now(), chat=Chat(id=uid, type="private"),
-                text="карточка")
+def cb(uid, data, username="student", message_id=None):
+    if message_id is None and data.startswith("d:"):
+        draft = user.drafts.get(uid)
+        if draft is not None:
+            message_id = draft.card_message_id
+    m = Message(message_id=message_id or 5, date=datetime.now(),
+                chat=Chat(id=uid, type="private"), text="карточка")
     return _update(callback_query=CallbackQuery(
         id=str(_upd), from_user=_user(uid, username), chat_instance="x",
         message=m, data=data))
@@ -103,6 +107,10 @@ async def _setup():
     await db.close()
     await db.init(os.path.join(tmp, "test.db"))
     user.drafts.clear()
+    user._card_tasks.clear()
+    user._card_locks.clear()
+    user._card_sending.clear()
+    user._submission_locks.clear()
     admin._cards.clear()
     dp = Dispatcher()
     dp.include_routers(bot_main.common, admin.router, user.router, bot_main.fallback)
