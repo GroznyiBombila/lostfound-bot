@@ -331,6 +331,41 @@ def test_full_flow():
     asyncio.run(_full_flow())
 
 
+async def _cancel_card_while_sending():
+    class BlockingBot(FakeBot):
+        def __init__(self):
+            super().__init__()
+            self.card_started = asyncio.Event()
+            self.allow_card_send = asyncio.Event()
+
+        async def __call__(self, method, request_timeout=None):
+            if isinstance(method, SendMessage) and "Черновик" in (method.text or ""):
+                self.card_started.set()
+                await self.allow_card_send.wait()
+            return await super().__call__(method, request_timeout)
+
+    bot = BlockingBot()
+    draft = user.Draft(kind="lost", text="Описание")
+    user.drafts[USER] = draft
+    user.schedule_draft_card(bot, _user(USER))
+
+    await asyncio.wait_for(bot.card_started.wait(), timeout=user.CARD_DELAY + 2)
+    user.drop_draft(USER)
+    bot.allow_card_send.set()
+    await asyncio.sleep(0.1)
+
+    sent_cards = [call for call in bot.sent(USER) if isinstance(call, SendMessage)
+                  and "Черновик" in (call.text or "")]
+    deleted_ids = [call.message_id for call in bot.calls if isinstance(call, DeleteMessage)]
+    assert len(sent_cards) == 1
+    assert sent_cards[0].message_id in deleted_ids
+    await bot.session.close()
+
+
+def test_cancel_card_while_sending():
+    asyncio.run(_cancel_card_while_sending())
+
+
 def test_required_configuration():
     import config
     from unittest.mock import patch
