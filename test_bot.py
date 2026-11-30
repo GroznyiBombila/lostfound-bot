@@ -50,11 +50,12 @@ class FakeBot(Bot):
         self.calls.append(method)
         if isinstance(method, SendMediaGroup):
             return [self._msg(method.chat_id) for _ in method.media]
-        if isinstance(method, (SendMessage, SendPhoto)):
-            message = self._msg(method.chat_id)
-            if isinstance(method, SendMessage):
-                self.sent_messages.append(message)
+        if isinstance(method, SendMessage):
+            message = self._msg(method.chat_id, text=method.text)
+            self.sent_messages.append(message)
             return message
+        if isinstance(method, SendPhoto):
+            return self._msg(method.chat_id, caption=method.caption)
         if isinstance(method, EditMessageText):
             return self._msg(method.chat_id)
         return True
@@ -484,6 +485,27 @@ async def _concurrent_cancel_and_send():
 
 def test_concurrent_cancel_and_send():
     asyncio.run(_concurrent_cancel_and_send())
+
+
+async def _lock_pool_releases_entries():
+    pool = user._LockPool()
+    waiting = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def second():
+        waiting.set()
+        async with pool.hold(USER):
+            entered.set()
+
+    async with pool.hold(USER):
+        task = asyncio.create_task(second())
+        await asyncio.wait_for(waiting.wait(), timeout=2)
+        assert pool._entries[USER].users == 2
+        assert not entered.is_set()
+
+    await asyncio.wait_for(task, timeout=2)
+    assert entered.is_set()
+    assert not pool._entries
 
 
 def test_lock_pool_releases_entries():

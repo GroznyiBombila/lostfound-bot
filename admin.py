@@ -88,7 +88,7 @@ async def _edit(cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
         # Ответ «не изменилось» допустим, остальные ошибки передаём дальше.
         if "not modified" not in str(e):
             raise #если другая ошибка - пробрасываем дальше
-            
+
 #Карточка модерации
 def card_kb(sub: dict, photos: list[dict]) -> InlineKeyboardMarkup: #кнопки карточки заявки
     sid = sub["id"]
@@ -154,7 +154,7 @@ async def send_card(bot: Bot, chat_id: int, sub_id: int, title: str = "Заяв�
     ids.append(ctrl.message_id)
     # Запоминаем новые сообщения, чтобы удалить старую карточку при обновлении.
     _cards[(chat_id, sub_id)] = ids
-    
+
 async def notify_new(bot: Bot, sub_id: int) -> None:
     """Новая заявка — карточка каждому админу, кто писал боту."""
     # Отправляем настроенным модераторам карточку новой заявки.
@@ -247,7 +247,7 @@ async def on_open(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.answer()
     (sub_id,) = _params(cb, AdminCB.OPEN)
     await send_card(cb.bot, cb.from_user.id, sub_id)
-    
+
 #модерация
 @router.callback_query(F.data.startswith(AdminCB.PUBLISH))
 async def on_publish(cb: CallbackQuery, state: FSMContext) -> None:
@@ -399,7 +399,7 @@ async def on_reject_reason(msg: Message, state: FSMContext) -> None:
 @router.message(AdminSt.reject_reason)
 async def on_reject_not_text(msg: Message) -> None:
     await msg.answer("Причину нужно написать текстом.")
-    
+
 
 #баннер главного меню
 async def banner_screen() -> tuple[str, InlineKeyboardMarkup]:
